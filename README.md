@@ -1,6 +1,6 @@
 # The Piper's Tunebook
 
-**Live site:** <https://the-pipers-tunebook.andy-r-blank.workers.dev>
+**Live site:** <https://andyrblank.github.io/the-pipers-tunebook/>
 
 A free website of bagpipe tunes with **the name of each melody note written above it**, for pipers who play by ear
 or don't read the staff well. Every tune has a player that follows the music, and PDFs to print. There is also an
