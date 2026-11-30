@@ -54,28 +54,35 @@ case "$OS_NAME" in
   *)                    RID="linux-$RID_ARCH"; LIB_FILE="libverovio.so" ;;
 esac
 
-# 4. Ensure CMake is available on Linux and build native Verovio if needed.
+# 4. Use pre-built Verovio for linux-x64 if present, else build from source.
 if [ ! -f "$RENDER_DIR/native/out/$RID/$LIB_FILE" ] || [ ! -d "$RENDER_DIR/native/out/data" ]; then
-  if ! command -v cmake >/dev/null 2>&1; then
-    CMAKE_VERSION="3.31.6"
-    case "$ARCH_NAME" in
-      aarch64|arm64) CMAKE_ARCH="aarch64" ;;
-      *)             CMAKE_ARCH="x86_64" ;;
-    esac
-    CMAKE_DIR="$HOME/.local/cmake-$CMAKE_VERSION"
-    if [ ! -x "$CMAKE_DIR/bin/cmake" ]; then
-      echo "==> Installing CMake $CMAKE_VERSION (linux-$CMAKE_ARCH)..."
-      mkdir -p "$CMAKE_DIR"
-      curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-${CMAKE_ARCH}.tar.gz" \
-        | tar -xz --strip-components=1 -C "$CMAKE_DIR"
+  PREBUILT_TGZ="$SCRIPT_DIR/vendor/verovio-${RID}.tar.gz"
+  if [ -f "$PREBUILT_TGZ" ]; then
+    echo "==> Extracting pre-built Verovio ($PREBUILT_TGZ)..."
+    mkdir -p "$RENDER_DIR/native/out"
+    tar -xzf "$PREBUILT_TGZ" -C "$RENDER_DIR/native/out"
+  else
+    if ! command -v cmake >/dev/null 2>&1; then
+      CMAKE_VERSION="3.31.6"
+      case "$ARCH_NAME" in
+        aarch64|arm64) CMAKE_ARCH="aarch64" ;;
+        *)             CMAKE_ARCH="x86_64" ;;
+      esac
+      CMAKE_DIR="$HOME/.local/cmake-$CMAKE_VERSION"
+      if [ ! -x "$CMAKE_DIR/bin/cmake" ]; then
+        echo "==> Installing CMake $CMAKE_VERSION (linux-$CMAKE_ARCH)..."
+        mkdir -p "$CMAKE_DIR"
+        curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-${CMAKE_ARCH}.tar.gz" \
+          | tar -xz --strip-components=1 -C "$CMAKE_DIR"
+      fi
+      export PATH="$CMAKE_DIR/bin:$PATH"
     fi
-    export PATH="$CMAKE_DIR/bin:$PATH"
-  fi
 
-  # Cap parallel C++ jobs so Cloudflare's build container doesn't OOM-freeze during Verovio's build.
-  export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
-  echo "==> Building native Verovio (CMAKE_BUILD_PARALLEL_LEVEL=$CMAKE_BUILD_PARALLEL_LEVEL)..."
-  bash "$RENDER_DIR/native/build-verovio.sh"
+    # Cap parallel C++ jobs so Cloudflare's build container doesn't OOM-freeze during Verovio's build.
+    export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+    echo "==> Building native Verovio (CMAKE_BUILD_PARALLEL_LEVEL=$CMAKE_BUILD_PARALLEL_LEVEL)..."
+    bash "$RENDER_DIR/native/build-verovio.sh"
+  fi
 fi
 
 # 5. Fetch Verovio's WebAssembly module for the Open a .bww page if needed.
