@@ -47,7 +47,7 @@ internal static class Pages
             {body}
             </main>
             <footer class="site-footer">
-              <p>Each tune is a public-domain melody in a setting shared under the licence shown on its page. The site's code is MIT-licensed open source.
+              <p>Each tune is a public-domain melody in a setting shared under the licence shown on its page. The site's code is <a href="https://github.com/andyrblank/the-pipers-tunebook">MIT-licensed open source on GitHub</a>.
               Engraved by <a href="https://www.verovio.org/">Verovio</a>; chanter samples by <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/">IowaSpaceWizard</a> (CC0).</p>
             </footer>
 
