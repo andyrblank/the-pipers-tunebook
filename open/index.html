@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open a .bww - The Piper&#39;s Tunebook</title>
+<meta name="description" content="Open a .bww bagpipe tune from your computer and see it with the note names written in. Nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/css/tokens.css">
+<link rel="stylesheet" href="../assets/css/layout.css">
+<link rel="stylesheet" href="../assets/css/muster.css">
+<link rel="stylesheet" href="../assets/css/tune.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="site-header__name" href="../index.html">The Piper's Tunebook</a>
+  <nav class="site-header__nav" aria-label="Site">
+    <a href="../index.html">Tunes</a>
+    <a href="../open/index.html">Open a .bww</a>
+    <a href="../letters.html">The letters</a>
+  </nav>
+</header>
+<main class="site-main">
+<h1>Open a .bww</h1>
+<p class="site-lede">Choose a .bww file from your computer to see it with the letters and hear it played.
+<strong>The file stays on your computer</strong>: everything happens in this browser tab, and nothing is uploaded.</p>
+<div class="site-open" data-open-bww data-ready="true" data-layouts="{&quot;desktop&quot;:{&quot;pageWidth&quot;:2100,&quot;pageHeight&quot;:60000,&quot;scale&quot;:46,&quot;breaks&quot;:&quot;encoded&quot;,&quot;header&quot;:&quot;none&quot;,&quot;footer&quot;:&quot;none&quot;,&quot;adjustPageHeight&quot;:true,&quot;pageMarginTop&quot;:20,&quot;pageMarginBottom&quot;:20,&quot;pageMarginLeft&quot;:80,&quot;pageMarginRight&quot;:80,&quot;graceFactor&quot;:0.6,&quot;graceRhythmAlign&quot;:false,&quot;lyricSize&quot;:3.2,&quot;lyricTopMinMargin&quot;:1,&quot;svgViewBox&quot;:true},&quot;phone&quot;:{&quot;pageWidth&quot;:1150,&quot;pageHeight&quot;:60000,&quot;scale&quot;:34,&quot;breaks&quot;:&quot;auto&quot;,&quot;header&quot;:&quot;none&quot;,&quot;footer&quot;:&quot;none&quot;,&quot;adjustPageHeight&quot;:true,&quot;pageMarginTop&quot;:20,&quot;pageMarginBottom&quot;:20,&quot;pageMarginLeft&quot;:80,&quot;pageMarginRight&quot;:80,&quot;graceFactor&quot;:0.6,&quot;graceRhythmAlign&quot;:false,&quot;lyricSize&quot;:3.2,&quot;lyricTopMinMargin&quot;:1,&quot;svgViewBox&quot;:true},&quot;print&quot;:{&quot;pageWidth&quot;:2100,&quot;pageHeight&quot;:2970,&quot;scale&quot;:50,&quot;breaks&quot;:&quot;encoded&quot;,&quot;header&quot;:&quot;auto&quot;,&quot;footer&quot;:&quot;none&quot;,&quot;adjustPageHeight&quot;:false,&quot;pageMarginTop&quot;:80,&quot;pageMarginBottom&quot;:120,&quot;pageMarginLeft&quot;:80,&quot;pageMarginRight&quot;:80,&quot;graceFactor&quot;:0.6,&quot;graceRhythmAlign&quot;:false,&quot;lyricSize&quot;:3.2,&quot;lyricTopMinMargin&quot;:1,&quot;svgViewBox&quot;:true}}">
+  <label class="site-open__pick m-btn m-btn--primary"><input type="file" accept=".bww,.BWW,text/plain" data-open-file> Choose a .bww file</label>
+  <p class="site-open__status" data-open-status role="status" aria-live="polite">The music engine loads when you choose a file (about 3 MB, once).</p>
+  <ul class="site-open__problems" data-open-problems hidden></ul>
+  <div data-open-result hidden>
+    <h2 data-open-title></h2>
+    <p class="site-key">HG = High G &nbsp; HA = High A &nbsp; G = Low G &nbsp; A = Low A &nbsp; <strong class="site-key__dt">DT</strong> = D throw &nbsp; <strong class="site-key__dt">DS</strong> = D strike</p>
+    <p><button class="m-btn m-btn--secondary" type="button" data-open-print>Print with letters</button></p>
+    <div data-open-sheet></div>
+    <div data-open-player></div>
+  </div>
+</div>
+<template data-open-sheet-template><div class="m-sheetviewer" data-sheet-viewer data-view="letters" data-views="{&quot;letters&quot;:{&quot;show&quot;:[&quot;letters&quot;],&quot;note&quot;:null,&quot;cls&quot;:null},&quot;plain&quot;:{&quot;show&quot;:[&quot;letters&quot;],&quot;note&quot;:null,&quot;cls&quot;:&quot;m-sheet--plain&quot;}}">
+  <div class="m-sheetviewer__bar">
+    <div class="m-seg" role="group" aria-label="Sheet view"><a class="m-seg__btn" href="?view=letters" aria-current="page">With letters</a><a class="m-seg__btn" href="?view=plain">No letters</a></div>
+    <label class="m-check m-dim-toggle"><input type="checkbox" data-dim-toggle /> Dim paper</label>
+  </div>
+  <p class="m-sheetviewer__note" role="status" data-sheet-note hidden></p>
+  <div class="m-sheet" data-sheet>
+    <div class="m-sheet__col" data-version="letters">
+      
+    </div>
+  </div>
+</div></template>
+<template data-open-player-template><section class="m-mini m-tunedock" aria-label="Tune player" data-tune-player data-tune-dock data-sources="[]" data-sample-urls="{&quot;LG&quot;:&quot;../assets/audio/bagpipe/Low-G.mp3&quot;,&quot;LA&quot;:&quot;../assets/audio/bagpipe/Low-A.mp3&quot;,&quot;B&quot;:&quot;../assets/audio/bagpipe/B.mp3&quot;,&quot;C&quot;:&quot;../assets/audio/bagpipe/C.mp3&quot;,&quot;D&quot;:&quot;../assets/audio/bagpipe/D.mp3&quot;,&quot;E&quot;:&quot;../assets/audio/bagpipe/E.mp3&quot;,&quot;F&quot;:&quot;../assets/audio/bagpipe/F.mp3&quot;,&quot;HG&quot;:&quot;../assets/audio/bagpipe/High-G.mp3&quot;,&quot;HA&quot;:&quot;../assets/audio/bagpipe/High-A.mp3&quot;}">
+  <div class="m-mini__row">
+    <button class="m-play m-play--md" type="button" aria-label="Play"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg></button>
+    <div class="m-mini__text">
+      <div class="m-mini__title">Play the tune</div>
+      <div class="m-mini__time" data-tune-status aria-live="polite" role="status">Ready</div>
+    </div>
+    <button class="m-btn m-btn--secondary m-tunedock__follow" type="button" data-tune-follow hidden>Follow the music</button>
+    <div class="m-loop-sheet m-tunedock__panel" id="tune-more-panel" data-tune-panel data-open="false" role="group" aria-label="Tempo, drones and loop">
+      <div class="m-tunedock__tools" data-tune-controls>
+        <div class="m-tunedock__field">
+          <label for="tune-bpm">Tempo (BPM)</label>
+          <input id="tune-bpm" type="number" min="1" step="1" value="80" inputmode="numeric" data-tune-bpm />
+          <input type="range" aria-label="Tempo slider (BPM)" min="40" max="160" step="1" value="80" data-tune-tempo />
+        </div>
+        <label class="m-tunedock__check" for="tune-drones"><input id="tune-drones" type="checkbox" checked data-tune-drones /> Drones</label>
+      </div>
+      <div class="m-tunedock__tools" data-tune-loop hidden>
+        <div class="m-tunedock__field"><label for="tune-loop-from">Loop from bar</label><select id="tune-loop-from" data-tune-loop-from></select></div>
+        <div class="m-tunedock__field"><label for="tune-loop-to">to bar</label><select id="tune-loop-to" data-tune-loop-to></select></div>
+      </div>
+      <p class="m-loop-sheet__hint">The chanter uses recorded bagpipe notes to help you learn the tune; the drones are synthesized. Samples by <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/" target="_blank" rel="noopener">IowaSpaceWizard (CC0)</a>.</p>
+    </div>
+    <button class="m-btn m-btn--secondary m-btn--icon m-btn--round m-tunedock__more" type="button" data-tune-more aria-label="More: tempo, drones and loop" aria-expanded="false" aria-controls="tune-more-panel"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg></button>
+  </div>
+  <noscript><p class="m-loop-sheet__hint">Playback needs JavaScript. Turn it on to hear the tune.</p></noscript>
+</section></template>
+</main>
+<footer class="site-footer">
+  <p>Each tune is a public-domain melody in a setting shared under the licence shown on its page. The site's code is <a href="https://github.com/andyrblank/the-pipers-tunebook">MIT-licensed open source on GitHub</a>.
+  Engraved by <a href="https://www.verovio.org/">Verovio</a>; chanter samples by <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/">IowaSpaceWizard</a> (CC0).</p>
+</footer>
+<script type="module" src="../assets/js/sheet-view.js"></script>
+<script type="module" src="../assets/js/tune-player.js"></script>
+<script type="module" src="../assets/js/open.js"></script>
+</body>
+</html>

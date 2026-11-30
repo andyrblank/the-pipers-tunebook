@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Piper&#39;s Tunebook</title>
+<meta name="description" content="Bagpipe tunes with the note names written above the music, free to play, print and share.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/layout.css">
+<link rel="stylesheet" href="assets/css/muster.css">
+<link rel="stylesheet" href="assets/css/tune.css">
+<link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="site-header__name" href="index.html">The Piper's Tunebook</a>
+  <nav class="site-header__nav" aria-label="Site">
+    <a href="index.html">Tunes</a>
+    <a href="open/index.html">Open a .bww</a>
+    <a href="letters.html">The letters</a>
+  </nav>
+</header>
+<main class="site-main">
+<h1>Bagpipe tunes with the letters</h1>
+<p class="site-lede">Every tune has the note name written above each melody note, a player that follows the music, and PDFs to print.
+Have a .bww file of your own? <a href="open/index.html">Open it here</a>; it never leaves your computer.</p>
+<label class="site-search"><span>Search the tunes</span><input type="search" data-catalog-search placeholder="Title, type or composer" autocomplete="off"></label>
+<ul class="site-catalog" data-catalog><li class="site-catalog__row" data-search="amazing grace slow air traditional (new britain)">
+  <a href="tunes/amazing-grace/index.html"><strong>Amazing Grace</strong></a>
+  <span class="site-catalog__facts">Slow air &#183; Traditional (New Britain)</span>
+</li><li class="site-catalog__row" data-search="auld lang syne slow march traditional">
+  <a href="tunes/auld-lang-syne/index.html"><strong>Auld Lang Syne</strong></a>
+  <span class="site-catalog__facts">Slow march &#183; Traditional</span>
+</li><li class="site-catalog__row" data-search="the barren rocks of aden 2/4 march j. mauchline">
+  <a href="tunes/barren-rocks-of-aden/index.html"><strong>The Barren Rocks of Aden</strong></a>
+  <span class="site-catalog__facts">2/4 march &#183; J. Mauchline</span>
+</li><li class="site-catalog__row" data-search="the campbells are coming jig traditional">
+  <a href="tunes/campbells-are-coming/index.html"><strong>The Campbells Are Coming</strong></a>
+  <span class="site-catalog__facts">Jig &#183; Traditional</span>
+</li></ul>
+<p class="site-catalog__none" data-catalog-none hidden>No tune matches.</p>
+<p class="site-more">Looking for more? The <a href="https://bagpipetunes.intertechnics.com/">Bagpipe Player collection</a> has thousands of .bww files; open any of them on this site's <a href="open/index.html">Open a .bww</a> page.</p>
+</main>
+<footer class="site-footer">
+  <p>Each tune is a public-domain melody in a setting shared under the licence shown on its page. The site's code is <a href="https://github.com/andyrblank/the-pipers-tunebook">MIT-licensed open source on GitHub</a>.
+  Engraved by <a href="https://www.verovio.org/">Verovio</a>; chanter samples by <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/">IowaSpaceWizard</a> (CC0).</p>
+</footer>
+<script type="module" src="assets/js/catalog.js"></script>
+</body>
+</html>
