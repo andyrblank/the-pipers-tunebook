@@ -1,6 +1,5 @@
 # Builds and tests the site on every push and pull request (a tune with a problem fails the check). Deploying to
 # GitHub Pages is the last job; it runs only on main. bww-render is checked out next to this repository.
-# Not run yet: set BWW_RENDER_REPO once bww-render has a public repository.
 name: site
 
 on:
@@ -8,7 +7,7 @@ on:
   pull_request:
 
 env:
-  BWW_RENDER_REPO: OWNER/bww-render
+  BWW_RENDER_REPO: andyrblank/bww-render
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 

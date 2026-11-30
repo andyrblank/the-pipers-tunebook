@@ -29,7 +29,7 @@ build refuses a tune without them. See [CONTRIBUTING.md](CONTRIBUTING.md) and [d
 
 ## Building it
 
-The music is engraved by [bww-render](../bww-render) (MIT) with [Verovio](https://www.verovio.org/) (LGPL-3.0): native
+The music is engraved by [bww-render](https://github.com/andyrblank/bww-render) (MIT) with [Verovio](https://www.verovio.org/) (LGPL-3.0): native
 Verovio in a worker process of bww-render, so a Verovio crash or hang can't take the builder with it. Check out
 bww-render next to this repository (set `BwwRenderRoot` to another folder, with a trailing slash, to build against a
 different checkout), then from here:
