@@ -1,0 +1,19 @@
+{
+  "title": "The Barren Rocks of Aden",
+  "type": "2/4 march",
+  "composer": "J. Mauchline",
+  "melody": "A 19th-century pipe march, long in the public domain.",
+  "setting": {
+    "by": "the bww-render contributors (a test tune written for that project)",
+    "licence": "CC0-1.0"
+  },
+  "parts": [
+    {
+      "name": "Melody",
+      "bww": [
+        "barren-rocks-of-aden.bww"
+      ]
+    }
+  ],
+  "sample": true
+}

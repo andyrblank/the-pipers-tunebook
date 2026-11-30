@@ -1,0 +1,19 @@
+{
+  "title": "The Campbells Are Coming",
+  "type": "Jig",
+  "composer": "Traditional",
+  "melody": "Traditional Scottish tune, printed in the 18th century.",
+  "setting": {
+    "by": "the bww-render contributors (a test tune written for that project)",
+    "licence": "CC0-1.0"
+  },
+  "parts": [
+    {
+      "name": "Melody",
+      "bww": [
+        "campbells-are-coming.bww"
+      ]
+    }
+  ],
+  "sample": true
+}

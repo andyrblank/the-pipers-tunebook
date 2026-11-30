@@ -1,0 +1,19 @@
+{
+  "title": "Amazing Grace",
+  "type": "Slow air",
+  "composer": "Traditional (New Britain)",
+  "melody": "Traditional: the hymn tune \"New Britain\", first printed in 1829.",
+  "setting": {
+    "by": "the bww-render contributors (a test tune written for that project)",
+    "licence": "CC0-1.0"
+  },
+  "parts": [
+    {
+      "name": "Melody",
+      "bww": [
+        "amazing-grace.bww"
+      ]
+    }
+  ],
+  "sample": true
+}

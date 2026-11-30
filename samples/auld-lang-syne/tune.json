@@ -1,0 +1,19 @@
+{
+  "title": "Auld Lang Syne",
+  "type": "Slow march",
+  "composer": "Traditional",
+  "melody": "Traditional Scottish air, printed in the 18th century.",
+  "setting": {
+    "by": "the bww-render contributors (a test tune written for that project)",
+    "licence": "CC0-1.0"
+  },
+  "parts": [
+    {
+      "name": "Melody",
+      "bww": [
+        "auld-lang-syne.bww"
+      ]
+    }
+  ],
+  "sample": true
+}

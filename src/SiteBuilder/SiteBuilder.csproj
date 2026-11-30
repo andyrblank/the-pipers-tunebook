@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>site-builder</AssemblyName>
+    <RootNamespace>PublicSite.SiteBuilder</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kestrel, for 'site-builder serve' (part of the SDK's shared framework: no package to restore). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(BwwRenderRoot)src\BwwRender\BwwRender.csproj" />
+    <ProjectReference Include="$(BwwRenderRoot)src\BwwRender.Verovio\BwwRender.Verovio.csproj" />
+    <ProjectReference Include="$(BwwRenderRoot)src\BwwRender.Pdf\BwwRender.Pdf.csproj" />
+    <!-- The engraving worker (native Verovio in its own process) is a program the builder runs, not a library it calls. -->
+    <ProjectReference Include="$(BwwRenderRoot)src\BwwRender.Verovio.Worker\BwwRender.Verovio.Worker.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SiteBuilder.Tests" />
+    <!-- Where native/out is when no option or variable names Verovio (VerovioLocator). -->
+    <AssemblyMetadata Include="BwwRenderRoot" Value="$(BwwRenderRoot)" />
+  </ItemGroup>
+
+  <!-- The worker's build output (its .dll, .runtimeconfig.json, .deps.json and BwwRender.Verovio.Native.dll) goes next to the
+       builder's own files, in the build output and in the publish output. VerovioLocator.WorkerPath is that folder's
+       BwwRender.Verovio.Worker.dll, run with 'dotnet'. BwwRender.dll is the builder's own copy. Same approach as bww-render's CLI. -->
+  <Target Name="IncludeEngravingWorker" BeforeTargets="AssignTargetPaths">
+    <MSBuild Projects="$(BwwRenderRoot)src\BwwRender.Verovio.Worker\BwwRender.Verovio.Worker.csproj" Targets="Build" Properties="Configuration=$(Configuration)" />
+    <MSBuild Projects="$(BwwRenderRoot)src\BwwRender.Verovio.Worker\BwwRender.Verovio.Worker.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" PropertyName="WorkerDll" />
+    </MSBuild>
+    <PropertyGroup>
+      <WorkerOutputDir>$([System.IO.Path]::GetDirectoryName($(WorkerDll)))</WorkerOutputDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <WorkerFile Include="$(WorkerOutputDir)\BwwRender.Verovio.*.dll;$(WorkerOutputDir)\BwwRender.Verovio.Worker.runtimeconfig.json;$(WorkerOutputDir)\BwwRender.Verovio.Worker.deps.json" />
+      <None Include="@(WorkerFile)" Pack="false" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+</Project>

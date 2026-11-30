@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <!-- The BWW engine is bww-render, in a sibling folder (a second checkout in CI) until it is published as packages. -->
+    <BwwRenderRoot Condition="'$(BwwRenderRoot)' == ''">$(MSBuildThisFileDirectory)..\bww-render\</BwwRenderRoot>
+  </PropertyGroup>
+</Project>
