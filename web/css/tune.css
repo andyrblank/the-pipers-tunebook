@@ -104,9 +104,9 @@ html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--do
 .m-tunedock__tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin-bottom: var(--space-3); }
 .m-tunedock__tools[hidden] { display: none; }
 .m-tunedock__field { display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; color: var(--ink-muted); }
-.m-tunedock__field output { font: inherit; color: var(--ink); font-variant-numeric: tabular-nums; }
+.m-tunedock__field input[type="number"] { width: 5em; font-variant-numeric: tabular-nums; }
 .m-tunedock input[type="range"] { width: 200px; max-width: 100%; min-height: var(--touch-min); accent-color: var(--primary); }
-.m-tunedock select { height: var(--touch-min); padding: 0 var(--space-2); border-radius: var(--radius-sm); border: 1px solid var(--border-control); background: var(--surface); color: var(--ink); font: 16px var(--font-sans); }
+.m-tunedock input[type="number"], .m-tunedock select { height: var(--touch-min); padding: 0 var(--space-2); border-radius: var(--radius-sm); border: 1px solid var(--border-control); background: var(--surface); color: var(--ink); font: 16px var(--font-sans); }
 .m-tunedock__check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); font-size: 15px; color: var(--ink); cursor: pointer; }
 .m-tunedock__check input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
 .m-tunedock__panel .m-loop-sheet__hint { margin: 0; }

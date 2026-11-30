@@ -92,7 +92,9 @@ internal static class Pages
     /// <summary>The tune player dock markup.</summary>
     public static string Player(string root, IEnumerable<(int Id, string Title, int Tempo, string TimelineUrl)> sources)
     {
-        var sourcesJson = JsonSerializer.Serialize(sources.Select(s => new { id = s.Id, title = s.Title, tempo = s.Tempo, timeline = s.TimelineUrl }),
+        var sourceList = sources.ToList();
+        var baseBpm = sourceList.Count > 0 ? sourceList[0].Tempo : 80;
+        var sourcesJson = JsonSerializer.Serialize(sourceList.Select(s => new { id = s.Id, title = s.Title, tempo = s.Tempo, timeline = s.TimelineUrl }),
             JsonSerializerOptions.Web);
         var samples = JsonSerializer.Serialize(new Dictionary<string, string>
         {
@@ -114,8 +116,9 @@ internal static class Pages
                 <div class="m-loop-sheet m-tunedock__panel" id="tune-more-panel" data-tune-panel data-open="false" role="group" aria-label="Tempo, drones and loop">
                   <div class="m-tunedock__tools" data-tune-controls>
                     <div class="m-tunedock__field">
-                      <label for="tune-tempo">Tempo <output for="tune-tempo" data-tune-tempo-out>100%</output></label>
-                      <input id="tune-tempo" type="range" min="50" max="130" step="5" value="100" data-tune-tempo />
+                      <label for="tune-bpm">Tempo (BPM)</label>
+                      <input id="tune-bpm" type="number" min="1" step="1" value="{baseBpm}" inputmode="numeric" data-tune-bpm />
+                      <input type="range" aria-label="Tempo slider (BPM)" min="40" max="160" step="1" value="{Math.Clamp(baseBpm, 40, 160)}" data-tune-tempo />
                     </div>
                     <label class="m-tunedock__check" for="tune-drones"><input id="tune-drones" type="checkbox" checked data-tune-drones /> Drones</label>
                   </div>

@@ -44,7 +44,10 @@ class TunePlayer {
     this.button = root.querySelector('.m-play');
     this.status = root.querySelector('[data-tune-status]');
     this.tempo = root.querySelector('[data-tune-tempo]');
-    this.tempoOut = root.querySelector('[data-tune-tempo-out]');
+    this.bpmInput = root.querySelector('[data-tune-bpm]');
+    this.baseBpm = this.sources[0]?.tempo ?? 80;
+    this.bpm = this.baseBpm;
+    this.bpmInput.value = this.tempo.value = String(this.bpm);
     this.drones = root.querySelector('[data-tune-drones]');
     this.loopBox = root.querySelector('[data-tune-loop]');
     this.loopFrom = root.querySelector('[data-tune-loop-from]');
@@ -72,9 +75,14 @@ class TunePlayer {
 
     this.button.addEventListener('click', () => (this.run ? this.stop('Stopped') : this.start()));
     this.tempo.addEventListener('input', () => {
-      this.tempoOut.textContent = this.tempo.value + '%';
-      if (this.run) this.stop('Stopped. Press play to hear the new tempo');
+      this.bpmInput.value = this.tempo.value;
+      this.setBpm(this.tempo.valueAsNumber);
     });
+    this.bpmInput.addEventListener('input', () => {
+      const bpm = this.bpmInput.valueAsNumber;
+      if (Number.isSafeInteger(bpm) && bpm > 0) this.setBpm(bpm);
+    });
+    this.bpmInput.addEventListener('blur', () => { this.bpmInput.value = String(this.bpm); });
     this.drones.addEventListener('change', () => this.applyDrones());
     this.loopFrom.addEventListener('change', () => this.loopChanged());
     this.loopTo.addEventListener('change', () => this.loopChanged());
@@ -94,6 +102,13 @@ class TunePlayer {
     activePlayers.add(this);
     this.scheduleSamplePrefetch();
     this.load().then(() => this.setupLoop()).catch(() => {});
+  }
+
+  setBpm(bpm) {
+    this.tempo.value = String(bpm); // The range control clamps its thumb to the nearest endpoint.
+    if (this.bpm === bpm) return;
+    this.bpm = bpm;
+    if (this.run) this.stop('Stopped. Press play to hear the new tempo');
   }
 
   scheduleSamplePrefetch() {
@@ -238,7 +253,7 @@ class TunePlayer {
     }
 
     const schedule = buildSchedule(sources, {
-      tempoPercent: Number(this.tempo.value),
+      tempoPercent: 100 * this.bpm / this.baseBpm,
       loop: this.currentLoop(),
     });
 
