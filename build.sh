@@ -72,7 +72,9 @@ if [ ! -f "$RENDER_DIR/native/out/$RID/$LIB_FILE" ] || [ ! -d "$RENDER_DIR/nativ
     export PATH="$CMAKE_DIR/bin:$PATH"
   fi
 
-  echo "==> Building native Verovio..."
+  # Cap parallel C++ jobs so Cloudflare's build container doesn't OOM-freeze during Verovio's build.
+  export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+  echo "==> Building native Verovio (CMAKE_BUILD_PARALLEL_LEVEL=$CMAKE_BUILD_PARALLEL_LEVEL)..."
   bash "$RENDER_DIR/native/build-verovio.sh"
 fi
 
