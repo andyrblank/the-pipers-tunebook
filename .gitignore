@@ -1,4 +1,5 @@
 site/
+.wrangler/
 [Bb]in/
 [Oo]bj/
 *.user
