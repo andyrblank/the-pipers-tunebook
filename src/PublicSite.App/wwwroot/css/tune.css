@@ -1,7 +1,6 @@
 /* Sheet viewer, multi-voice tune player dock, playheads & print rules */
 
 /* Sheet viewer */
-.m-sheetviewer__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .m-sheetviewer__note { margin: 0 0 var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-tint); color: var(--ink); font-size: 14px; }
 .m-sheet__col { display: flex; flex-direction: column; gap: var(--space-5); flex: 1 1 0; min-width: 0; }
 .m-sheet__page { margin: 0; }

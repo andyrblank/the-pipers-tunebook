@@ -1,11 +1,12 @@
 @inherits LayoutComponentBase
 @inject CatalogStore Catalog
 @inject PrefsService Prefs
+@inject NavigationManager Nav
 @implements IDisposable
 
 <div class="folio-shell">
     <div class="folio-tartan-bar" aria-hidden="true"></div>
-    <header class="folio-header">
+    <header class="folio-header" @onkeydown="HandleKeyDown">
         <div class="folio-header__inner">
             <a class="folio-brand" href="">
                 <span class="folio-crest" aria-hidden="true">PT</span>
@@ -21,8 +22,40 @@
                 <button type="button" class="folio-theme-btn" @onclick="ToggleThemeAsync" aria-label="Switch color theme">
                     @(Prefs.Theme == "dark" ? "Day" : "Night")
                 </button>
+                <button type="button"
+                        class="folio-menu-btn"
+                        aria-label="@(_menuOpen ? "Close menu" : "Open menu")"
+                        aria-expanded="@(_menuOpen ? "true" : "false")"
+                        aria-controls="folio-mobile-menu"
+                        @onclick="ToggleMenu">
+                    @if (_menuOpen)
+                    {
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                        </svg>
+                    }
+                    else
+                    {
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                            <line x1="4" y1="6" x2="20" y2="6" />
+                            <line x1="4" y1="12" x2="20" y2="12" />
+                            <line x1="4" y1="18" x2="20" y2="18" />
+                        </svg>
+                    }
+                </button>
             </div>
         </div>
+
+        @if (_menuOpen)
+        {
+            <div class="folio-menu-scrim" @onclick="CloseMenu" aria-hidden="true"></div>
+            <nav id="folio-mobile-menu" class="folio-mobile-menu" aria-label="Mobile navigation">
+                <NavLink class="folio-mobile-menu__link" href="" Match="NavLinkMatch.All" @onclick="CloseMenu">Tunes</NavLink>
+                <NavLink class="folio-mobile-menu__link" href="open" @onclick="CloseMenu">Open .bww / .bwwm</NavLink>
+                <NavLink class="folio-mobile-menu__link" href="letters" @onclick="CloseMenu">The letters</NavLink>
+            </nav>
+        }
     </header>
 
     <main class="folio-main" tabindex="-1">
@@ -58,10 +91,12 @@
 @code {
     private string _disclaimer = CatalogStore.DefaultDisclaimer;
     private string _contact = "";
+    private bool _menuOpen;
 
     protected override async Task OnInitializedAsync()
     {
         Prefs.OnChanged += HandleChanged;
+        Nav.LocationChanged += HandleLocationChanged;
         await Prefs.EnsureLoadedAsync();
         try
         {
@@ -77,7 +112,27 @@
 
     private Task ToggleThemeAsync() => Prefs.ToggleThemeAsync();
 
+    private void ToggleMenu() => _menuOpen = !_menuOpen;
+
+    private void CloseMenu() => _menuOpen = false;
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && _menuOpen) _menuOpen = false;
+    }
+
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!_menuOpen) return;
+        _menuOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
+
     private void HandleChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Prefs.OnChanged -= HandleChanged;
+    public void Dispose()
+    {
+        Prefs.OnChanged -= HandleChanged;
+        Nav.LocationChanged -= HandleLocationChanged;
+    }
 }

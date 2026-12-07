@@ -8,10 +8,7 @@
 
 <PageTitle>@(_pageTitle) · The Piper's Tunebook</PageTitle>
 
-<div class="folio-practice">
-    <FolioSidebar ActiveKey="@(IsSession ? (SessionId ?? "") : (Slug ?? ""))" IsSession="@IsSession" />
-
-    <div class="folio-stage">
+<div class="folio-stage">
         @if (_loading)
         {
             <div class="m-panel"><p>Loading tune…</p></div>
@@ -64,7 +61,7 @@
 
             @if (vm.Parts.Count > 1)
             {
-                <div class="folio-parts-row">
+                <div class="folio-parts-bar">
                     <nav class="m-seg" aria-label="Part">
                         @foreach (var p in vm.Parts)
                         {
@@ -76,34 +73,34 @@
                             </button>
                         }
                     </nav>
-                </div>
 
-                @if (vm.OtherParts.Count > 0)
-                {
-                    <div class="folio-playalong-bar" aria-label="Play along with other parts">
-                        <span class="m-label" style="margin-right: 4px;">Play along:</span>
-                        @foreach (var other in vm.OtherParts)
-                        {
-                            var isSelected = _selectedAlongIds.Contains(other.Id);
-                            <label class="folio-swatch-chip" title="@(other.CompatibilityReason ?? "Plays together")">
-                                <input type="checkbox"
-                                       checked="@isSelected"
-                                       disabled="@(!other.PlaysTogether)"
-                                       @onchange="(e) => ToggleAlongAsync(other.Id, (bool)(e.Value ?? false))" />
-                                <span class="m-tunedock__swatch kt-part-@((other.Order % 4) + 1)" aria-hidden="true"></span>
-                                <span>@other.Name</span>
-                                @if (!other.PlaysTogether)
-                                {
-                                    <span class="m-tag m-tag--warn">Mismatch</span>
-                                }
-                                else if (!other.Stacks)
-                                {
-                                    <span class="m-tag m-tag--muted">Audio only</span>
-                                }
-                            </label>
-                        }
-                    </div>
-                }
+                    @if (vm.OtherParts.Count > 0)
+                    {
+                        <div class="folio-playalong-inline" aria-label="Play along with other parts">
+                            <span class="m-label">Play along:</span>
+                            @foreach (var other in vm.OtherParts)
+                            {
+                                var isSelected = _selectedAlongIds.Contains(other.Id);
+                                <label class="folio-swatch-chip" title="@(other.CompatibilityReason ?? "Plays together")">
+                                    <input type="checkbox"
+                                           checked="@isSelected"
+                                           disabled="@(!other.PlaysTogether)"
+                                           @onchange="(e) => ToggleAlongAsync(other.Id, (bool)(e.Value ?? false))" />
+                                    <span class="m-tunedock__swatch kt-part-@((other.Order % 4) + 1)" aria-hidden="true"></span>
+                                    <span>@other.Name</span>
+                                    @if (!other.PlaysTogether)
+                                    {
+                                        <span class="m-tag m-tag--warn">Mismatch</span>
+                                    }
+                                    else if (!other.Stacks)
+                                    {
+                                        <span class="m-tag m-tag--muted">Audio only</span>
+                                    }
+                                </label>
+                            }
+                        </div>
+                    }
+                </div>
             }
 
             @if (!string.IsNullOrWhiteSpace(_scoreStatus))
@@ -112,38 +109,6 @@
             }
 
             <div class="m-sheetviewer">
-                <div class="m-sheetviewer__bar">
-                    <div class="m-seg" role="group" aria-label="Sheet view">
-                        <button type="button"
-                                class="m-seg__btn"
-                                aria-current="@(Prefs.ShowLetters ? "page" : null)"
-                                @onclick="() => Prefs.SetShowLettersAsync(true)">
-                            With letters
-                        </button>
-                        <button type="button"
-                                class="m-seg__btn"
-                                aria-current="@(!Prefs.ShowLetters ? "page" : null)"
-                                @onclick="() => Prefs.SetShowLettersAsync(false)">
-                            No letters
-                        </button>
-                    </div>
-
-                    <label class="m-check m-dim-toggle">
-                        <input type="checkbox"
-                               checked="@Prefs.DimPaper"
-                               @onchange="(e) => Prefs.SetDimPaperAsync((bool)(e.Value ?? false))" />
-                        Dim paper
-                    </label>
-                </div>
-
-                <p class="site-key" style="margin-bottom: var(--space-3);">
-                    <strong>HG</strong> = High G &nbsp; <strong>HA</strong> = High A &nbsp;
-                    <strong>G</strong> = Low G &nbsp; <strong>A</strong> = Low A &nbsp;
-                    <strong class="site-key__dt">DT</strong> = D throw &nbsp;
-                    <strong class="site-key__dt">DS</strong> = D strike &nbsp;
-                    <strong class="site-key__birl">birl</strong> = birl mark (note keeps its letter)
-                </p>
-
                 <div class="folio-sheet-frame m-sheet @(Prefs.ShowLetters ? "" : "m-sheet--plain") @(Prefs.DimPaper ? "m-sheet--dim" : "")">
                     <div class="m-sheet__col">
                         @foreach (var svgHtml in _sheetSvgs)
@@ -227,7 +192,6 @@
                             DimPaper="@Prefs.DimPaper"
                             DimPaperChanged="(v) => Prefs.SetDimPaperAsync(v)" />
         }
-    </div>
 </div>
 
 @code {
