@@ -23,32 +23,40 @@ public class OpenPageFilesTests
     private static string NewFolder() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"))).FullName;
 
     [Fact]
-    public async Task The_engine_the_module_and_verovio_with_its_licences_land_in_the_open_folder()
+    public async Task The_app_bundle_and_verovio_with_its_licences_land_in_the_site_root()
     {
         var root = NewFolder();
-        var browser = Directory.CreateDirectory(Path.Combine(root, "wwwroot")).FullName;
-        Directory.CreateDirectory(Path.Combine(browser, "_framework"));
-        File.WriteAllText(Path.Combine(browser, "_framework", "dotnet.js"), "//");
-        File.WriteAllText(Path.Combine(browser, "bww-render.js"), "export {};");
-        File.WriteAllText(Path.Combine(browser, "bww-render.js.br"), "br");
-        File.WriteAllText(Path.Combine(browser, "index.html"), "stub");
-        File.WriteAllText(Path.Combine(browser, "main.js"), "stub");
+        var appDir = Directory.CreateDirectory(Path.Combine(root, "app-wwwroot")).FullName;
+        Directory.CreateDirectory(Path.Combine(appDir, "_framework"));
+        File.WriteAllText(Path.Combine(appDir, "_framework", "blazor.webassembly.js"), "//");
+        File.WriteAllText(Path.Combine(appDir, "index.html"), "<!DOCTYPE html><html><head><base href=\"/\" /></head><body><div id=\"app\"></div></body></html>");
+        File.WriteAllText(Path.Combine(appDir, "index.html.br"), "stale");
+        File.WriteAllText(Path.Combine(appDir, "index.html.gz"), "stale");
+
         var verovio = Directory.CreateDirectory(Path.Combine(root, "verovio-js")).FullName;
         string[] verovioFiles = ["verovio-module.mjs", "verovio.mjs", "VEROVIO-COPYING.txt", "VEROVIO-COPYING.LESSER.txt", "README.txt"];
         foreach (var name in verovioFiles) File.WriteAllText(Path.Combine(verovio, name), name);
         var output = Path.Combine(root, "site");
 
-        var report = await new Builder(new BuildOptions { TuneFolders = [Path.Combine(Repo(), "samples")], Out = output, Web = Path.Combine(Repo(), "web"),
-            Browser = browser, VerovioJs = verovio }, new OnePageEngraver(), new EmptyPdf()).BuildAsync();
+        var report = await new Builder(new BuildOptions
+        {
+            TuneFolders = [Path.Combine(Repo(), "samples")],
+            Out = output,
+            App = appDir,
+            BaseHref = "/tunebook/",
+            VerovioJs = verovio,
+        }, new OnePageEngraver(), new EmptyPdf()).BuildAsync();
 
+        Assert.Empty(report.Problems);
         Assert.Empty(report.Warnings);
-        var open = Path.Combine(output, "open");
-        Assert.True(File.Exists(Path.Combine(open, "_framework", "dotnet.js")));
-        Assert.True(File.Exists(Path.Combine(open, "bww-render.js")));
-        Assert.True(File.Exists(Path.Combine(open, "bww-render.js.br")));
-        Assert.False(File.Exists(Path.Combine(open, "main.js")));
-        foreach (var name in verovioFiles) Assert.True(File.Exists(Path.Combine(open, "verovio", name)), name);
-        Assert.Contains("data-ready=\"true\"", File.ReadAllText(Path.Combine(open, "index.html")));
+        Assert.True(File.Exists(Path.Combine(output, "_framework", "blazor.webassembly.js")));
+        Assert.Contains("<base href=\"/tunebook/\" />", File.ReadAllText(Path.Combine(output, "index.html")));
+        Assert.False(File.Exists(Path.Combine(output, "index.html.br")));
+        Assert.False(File.Exists(Path.Combine(output, "index.html.gz")));
+        Assert.True(File.Exists(Path.Combine(output, "404.html")));
+        Assert.Contains("/tunebook/", File.ReadAllText(Path.Combine(output, "404.html")));
+        foreach (var name in verovioFiles) Assert.True(File.Exists(Path.Combine(output, "verovio", name)), name);
+        Assert.Contains("\"verovioReady\":true", File.ReadAllText(Path.Combine(output, "data", "catalog.json")));
     }
 
     [Fact]
@@ -56,16 +64,17 @@ public class OpenPageFilesTests
     {
         var tunes = Directory.CreateDirectory(Path.Combine(NewFolder(), "tunes")).FullName;
         var folder = Directory.CreateDirectory(Path.Combine(tunes, "t")).FullName;
-        File.WriteAllText(Path.Combine(folder, "tune.json"), """{ "title": "T", "melody": "Traditional", "setting": { "by": "A", "licence": "CC0-1.0" }, "parts": [ { "name": "Melody", "bww": ["t.bww"] }, { "name": "Fast", "bww": ["fast.bww"] } ] }""");
+        File.WriteAllText(Path.Combine(folder, "tune.json"), """{ "title": "T", "parts": [ { "name": "Melody", "bww": ["t.bww"] }, { "name": "Fast", "bww": ["fast.bww"] } ] }""");
         File.WriteAllText(Path.Combine(folder, "t.bww"), "\"T\",(T,L,0,0,Times New Roman,16,700,0,0,18,0,0,0)\nTuneTempo,500\n& sharpf sharpc 3_4 gg E_4 ! gg LA_2 Cr_8 LAl_8 !t\n");
         File.WriteAllText(Path.Combine(folder, "fast.bww"), "\"T\",(T,L,0,0,Times New Roman,16,700,0,0,18,0,0,0)\nTuneTempo,120\n& sharpf sharpc 3_4 gg E_4 ! gg LA_2 Cr_8 LAl_8 !t\n");
         var output = Path.Combine(Path.GetDirectoryName(tunes)!, "site");
 
-        var report = await new Builder(new BuildOptions { TuneFolders = [tunes], Out = output, Web = Path.Combine(Repo(), "web") },
+        var report = await new Builder(new BuildOptions { TuneFolders = [tunes], Out = output },
             new OnePageEngraver(), new EmptyPdf()).BuildAsync();
 
         Assert.Empty(report.Problems);
-        Assert.Contains("&quot;tempo&quot;:80,", File.ReadAllText(Path.Combine(output, "tunes", "t", "index.html")));
-        Assert.Contains("&quot;tempo&quot;:120,", File.ReadAllText(Path.Combine(output, "tunes", "t", "fast.html")));
+        var tuneJson = File.ReadAllText(Path.Combine(output, "data", "tunes", "t", "tune.json"));
+        Assert.Contains("\"tempo\":80,", tuneJson);
+        Assert.Contains("\"tempo\":120,", tuneJson);
     }
 }

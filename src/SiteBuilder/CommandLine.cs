@@ -16,20 +16,39 @@ internal static class CommandLine
 {
     public const string DefaultFolder = "site";
     public const int DefaultPort = 5080;
+    public const string DefaultContact = "https://github.com/andyrblank/the-pipers-tunebook/issues";
     /// <summary>The SIP port: browsers refuse to connect to it, so a page served there never loads.</summary>
     public const int BlockedPort = 5060;
 
-    public static Command Parse(IReadOnlyList<string> args) => args.Count > 0 && args[0] == "serve" ? ParseServe(args) : ParseBuild(args);
+    public static Command Parse(IReadOnlyList<string> args)
+    {
+        if (args.Count > 0 && args[0] == "serve") return ParseServe(args);
+        if (args.Count > 0 && args[0] == "build") return ParseBuild(args.Skip(1).ToArray());
+        return ParseBuild(args);
+    }
 
     private static Command ParseServe(IReadOnlyList<string> args)
     {
-        if (args.Count > 3) return new CommandError("serve takes at most a folder and a port: site-builder serve [folder] [port].");
-        var folder = args.Count > 1 ? args[1] : DefaultFolder;
+        if (args.Count > 4) return new CommandError("serve takes at most a folder and a port: site-builder serve [folder] [port].");
+        var folder = DefaultFolder;
         var port = DefaultPort;
-        if (args.Count > 2)
+        var i = 1;
+        if (i < args.Count && args[i] != "--port")
         {
-            if (!int.TryParse(args[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535)
-                return new CommandError($"'{args[2]}' is not a port (1 to 65535).");
+            folder = args[i++];
+        }
+
+        if (i < args.Count)
+        {
+            var portArg = args[i];
+            if (portArg == "--port")
+            {
+                if (++i >= args.Count) return Needs("--port");
+                portArg = args[i];
+            }
+            if (i + 1 < args.Count) return new CommandError("serve takes at most a folder and a port: site-builder serve [folder] [port].");
+            if (!int.TryParse(portArg, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535)
+                return new CommandError($"'{portArg}' is not a port (1 to 65535).");
         }
 
         return port == BlockedPort
@@ -50,8 +69,9 @@ internal static class CommandLine
             {
                 case "--tunes": value = Next(); if (value is null) return Needs(option); tunes.Add(value); break;
                 case "--out": value = Next(); if (value is null) return Needs(option); o = o with { Out = value }; break;
-                case "--web": value = Next(); if (value is null) return Needs(option); o = o with { Web = value }; break;
-                case "--browser": value = Next(); if (value is null) return Needs(option); o = o with { Browser = value }; break;
+                case "--app": value = Next(); if (value is null) return Needs(option); o = o with { App = value }; break;
+                case "--base-href": value = Next(); if (value is null) return Needs(option); o = o with { BaseHref = value }; break;
+                case "--contact": value = Next(); if (value is null) return Needs(option); o = o with { Contact = value }; break;
                 case "--verovio-js": value = Next(); if (value is null) return Needs(option); o = o with { VerovioJs = value }; break;
                 case "--verovio-data": value = Next(); if (value is null) return Needs(option); o = o with { VerovioData = value }; break;
                 case "--verovio-library": value = Next(); if (value is null) return Needs(option); o = o with { VerovioLibrary = value }; break;

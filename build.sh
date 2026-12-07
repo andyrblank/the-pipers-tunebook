@@ -93,18 +93,27 @@ fi
 
 export BWW_VEROVIO_NATIVE="$RENDER_DIR/native/out"
 
-# 6. Publish the Open page's WebAssembly engine and generate ./site.
-echo "==> Publishing BwwRender.Browser..."
-dotnet publish "$RENDER_DIR/src/BwwRender.Browser" -c Release
+# 6. Publish the Blazor WebAssembly app and generate ./site.
+echo "==> Publishing PublicSite.App..."
+dotnet publish "$SCRIPT_DIR/src/PublicSite.App/PublicSite.App.csproj" -c Release
 
 TUNE_ARGS=(--tunes tunes)
 if [ "${INCLUDE_SAMPLES:-1}" = "1" ] && [ -d "$SCRIPT_DIR/samples" ]; then
   TUNE_ARGS+=(--tunes samples)
 fi
 
+EXTRA_ARGS=()
+if [ -n "${BASE_HREF:-}" ]; then
+  EXTRA_ARGS+=(--base-href "$BASE_HREF")
+fi
+if [ -n "${SITE_CONTACT:-}" ]; then
+  EXTRA_ARGS+=(--contact "$SITE_CONTACT")
+fi
+
 echo "==> Building static site into ./site..."
 dotnet run --project src/SiteBuilder -c Release -- \
   "${TUNE_ARGS[@]}" \
   --out site \
-  --browser "$RENDER_DIR/src/BwwRender.Browser/bin/Release/net10.0/publish/wwwroot" \
-  --verovio-js "$RENDER_DIR/native/out/verovio-js"
+  --app "$SCRIPT_DIR/src/PublicSite.App/bin/Release/net10.0/publish/wwwroot" \
+  --verovio-js "$RENDER_DIR/native/out/verovio-js" \
+  "${EXTRA_ARGS[@]}"

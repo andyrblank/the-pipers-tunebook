@@ -1,0 +1,113 @@
+@page "/letters"
+
+<PageTitle>The letters · The Piper's Tunebook</PageTitle>
+
+<div class="folio-letters-page">
+    <div>
+        <h1>The letters</h1>
+        <p style="color: var(--ink-muted); margin: 6px 0 0;">
+            The name of each melody note is written above the staff so you can play a tune without reading standard notation.
+            Click any note on the staff or pill below to inspect its position.
+        </p>
+    </div>
+
+    <div class="folio-sheet-frame">
+        <svg viewBox="0 0 776 158" class="folio-scale-svg" role="img" aria-label="Great Highland bagpipe scale with note letters and birl mark">
+            @foreach (var ly in StaffLines)
+            {
+                <line x1="20" y1="@ly" x2="754" y2="@ly" stroke="#525866" stroke-width="1.2" />
+            }
+            <text x="26" y="116" font-size="34" font-family="Georgia, serif" fill="#1A1D1B" aria-hidden="true">𝄞</text>
+
+            @for (var i = 0; i < Scale.Count; i++)
+            {
+                var item = Scale[i];
+                var cx = 82 + i * 56;
+                var cy = item.Y;
+                var selected = item.Code == _selectedCode;
+                var color = selected ? "var(--note-playing)" : item.Ornament ? "var(--note-ornament)" : "var(--note)";
+                var noteFill = selected ? "var(--note-playing)" : "#1A1D1B";
+                var mainLabel = item.DisplayLetter ?? item.Code;
+
+                <g class="folio-scale-note" role="button" tabindex="0" aria-label="@item.Name" @onclick="() => _selectedCode = item.Code">
+                    <rect x="@(cx - 15)" y="10" width="30" height="132" rx="6"
+                          fill="@(selected ? "rgba(196, 122, 18, 0.18)" : "transparent")" />
+                    @if (!string.IsNullOrEmpty(item.TopMark))
+                    {
+                        <g><text x="@cx" y="24" fill="@color" style="font-size: 11px; font-weight: 700;">@item.TopMark</text></g>
+                    }
+                    <text x="@cx" y="40" fill="@color">@mainLabel</text>
+                    @if (item.Ledger)
+                    {
+                        <line x1="@(cx - 10)" y1="@cy" x2="@(cx + 10)" y2="@cy" stroke="#1A1D1B" stroke-width="1.5" />
+                    }
+                    <ellipse cx="@cx" cy="@cy" rx="5.5" ry="4" transform="rotate(-18 @cx @cy)" fill="@noteFill" />
+                    <line x1="@(cx - 4.5)" y1="@cy" x2="@(cx - 4.5)" y2="@Math.Min(142, cy + 24)" stroke="@noteFill" stroke-width="1.5" />
+                </g>
+            }
+        </svg>
+    </div>
+
+    <div class="folio-letter-pills" role="group" aria-label="Bagpipe scale notes and marks">
+        @foreach (var item in Scale)
+        {
+            <button type="button"
+                    class="folio-letter-pill @(item.Ornament ? "folio-letter-pill--ornament" : "")"
+                    aria-pressed="@(item.Code == _selectedCode ? "true" : "false")"
+                    @onclick="() => _selectedCode = item.Code">
+                @item.Code
+            </button>
+        }
+    </div>
+
+    <div class="m-panel">
+        <div style="display:flex; align-items:center; gap: 10px; flex-wrap:wrap;">
+            <span class="m-tag" style="@(Active.Ornament ? "color: var(--note-ornament);" : "")">@Active.Code</span>
+            <strong>@Active.Name</strong>
+            <span style="font-size: 14px; color: var(--ink-muted);">· @Active.Position</span>
+        </div>
+        <p style="margin: 8px 0 0; color: var(--ink-muted);">@Active.Description</p>
+    </div>
+
+    <ul class="m-panel" style="margin: 0; padding-left: 34px; display:flex; flex-direction:column; gap: 8px; color: var(--ink-muted);">
+        <li><strong>G</strong> and <strong>A</strong> are Low G and Low A; <strong>HG</strong> and <strong>HA</strong> are High G and High A.</li>
+        <li><strong style="color: var(--note-ornament);">DT</strong> (in red) is a D throw: a D played with throw gracenotes from Low G up to C.</li>
+        <li><strong style="color: var(--note-ornament);">DS</strong> (in red) is a D strike: a D with gracenotes from High G down to Low G.</li>
+        <li><strong style="color: var(--note);">birl</strong> (small mark above a note) marks a birl (<code>brl</code>, <code>abr</code>, <code>gbr</code>, <code>tbr</code>) — the quick shake of low gracenotes in front of the note. The note keeps its letter underneath.</li>
+        <li>Gracenotes (the small notes) have no letters. A tied note gets its letter again.</li>
+    </ul>
+</div>
+
+@code {
+    private sealed record ScaleNote(
+        string Code,
+        string Name,
+        int Y,
+        bool Ornament,
+        bool Ledger,
+        string Position,
+        string Description,
+        string? TopMark = null,
+        string? DisplayLetter = null);
+
+    private static readonly int[] StaffLines = [80, 92, 104, 116, 128];
+
+    private static readonly IReadOnlyList<ScaleNote> Scale =
+    [
+        new("G", "Low G", 116, false, false, "2nd line from bottom", "Lowest note on the bagpipe chanter. Written as G."),
+        new("A", "Low A", 110, false, false, "2nd space from bottom", "Home drone pitch (Low A). Written as A."),
+        new("B", "B", 104, false, false, "Middle (3rd) line", "Written as B."),
+        new("C", "C", 98, false, false, "3rd space", "C natural / C# sounding on chanter. Written as C."),
+        new("D", "D", 92, false, false, "4th line", "Plain D melody note. Written as D."),
+        new("E", "E", 86, false, false, "4th space", "Written as E."),
+        new("F", "F", 80, false, false, "Top (5th) line", "Written as F."),
+        new("HG", "High G", 74, false, false, "Space above top line", "Uses HG so it is never confused with Low G."),
+        new("HA", "High A", 68, false, true, "1st ledger line above staff", "Highest chanter note. Uses HA so it is never confused with Low A."),
+        new("DT", "D Throw", 92, true, false, "4th line (D) with throw gracenotes", "Shown in red: a D played with throw gracenotes (Low G up to C)."),
+        new("DS", "D Strike", 92, true, false, "4th line (D) with strike gracenotes", "Shown in red: a D with gracenotes from High G down to Low G."),
+        new("birl", "Birl mark", 110, false, false, "Small mark above a note (usually Low A)", "A small \"birl\" sits above a melody note preceded by a birl (brl, abr, gbr, tbr) — a quick shake of low gracenotes. It is a separate mark above the note, not a letter, and the letter underneath is still the note you play.", TopMark: "birl", DisplayLetter: "A"),
+    ];
+
+    private string _selectedCode = "DT";
+    private ScaleNote Active => Scale.First(s => s.Code == _selectedCode);
+}

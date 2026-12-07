@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  LOW_A_HZ,
+  VoiceMismatchError,
+  barsOf,
+  buildSchedule,
+  buildVoiceSchedule,
+  hasBars,
+  type TimelineData,
+} from '../../src/PublicSite.App/wwwroot/js/player/tune-schedule.js';
+import { playheadRect, transformBox } from '../../src/PublicSite.App/wwwroot/js/player/playhead.js';
+import {
+  DEFAULTS as LEAD_DEFAULTS,
+  LeadInCountdown,
+  loadLeadIn,
+  normalise,
+  saveLeadIn,
+} from '../../src/PublicSite.App/wwwroot/js/player/lead-in.js';
+import {
+  DEFAULT_VOLUME,
+  gainOf,
+  loadPlayAlong,
+  savePlayAlong,
+  volumeOf,
+} from '../../src/PublicSite.App/wwwroot/js/player/play-along.js';
+import { FollowState, followView, isScrollKey, scrollDelta } from '../../src/PublicSite.App/wwwroot/js/player/follow.js';
+import { AudioUnlock, ensureRunning, isAppleTouch } from '../../src/PublicSite.App/wwwroot/js/player/audio-session.js';
+import { bindKeepAwake, readSetting, wantsLock } from '../../src/PublicSite.App/wwwroot/js/player/keep-awake.js';
+
+function memoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, v); },
+  };
+}
+
+const sampleTimeline: TimelineData = {
+  totalBeats: 4,
+  events: [
+    { id: 'n1', p: 'LA', b: 0, d: 1, m: 1 },
+    { id: 'n2', p: 'B', b: 1, d: 1, m: 1, g: ['HG'] },
+    { id: 'n3', p: 'C', b: 2, d: 1, m: 2 },
+    { id: 'n4', p: 'D', b: 3, d: 1, m: 2, tie: true },
+  ],
+};
+
+test('tune-schedule builds multi-voice schedule, handles bars, and rejects mismatched beat counts', () => {
+  assert.equal(LOW_A_HZ, 480);
+  assert.equal(hasBars(sampleTimeline), true);
+  assert.deepEqual(barsOf(sampleTimeline), [1, 2]);
+
+  const single = buildSchedule([{ sourceId: 1, tempo: 60, meter: '4/4', timeline: sampleTimeline }]);
+  assert.equal(single.voices, 1);
+  assert.equal(single.events.length, 4);
+  assert.deepEqual(single.events[0].elementIds, ['m1-n1', 'm1p-n1']);
+  assert.equal(single.events[1].steps.length, 2); // grace note + melody note
+  assert.equal(single.events[3].steps.length, 0); // tied note has no new onset
+
+  const multi = buildVoiceSchedule([
+    { sources: [{ sourceId: 1, tempo: 80, meter: '4/4', score: true, timeline: sampleTimeline }] },
+    { sources: [{ sourceId: 2, tempo: 80, meter: '4/4', score: true, timeline: sampleTimeline }] },
+  ]);
+  assert.equal(multi.voices, 2);
+  assert.equal(multi.events.length, 8);
+  assert.deepEqual(multi.events[0].elementIds, ['k-s1n1', 'kp-s1n1']);
+
+  assert.throws(
+    () =>
+      buildVoiceSchedule([
+        { sources: [{ sourceId: 1, tempo: 80, timeline: sampleTimeline }] },
+        { sources: [{ sourceId: 2, tempo: 80, timeline: { totalBeats: 8, events: [] } }] },
+      ]),
+    VoiceMismatchError,
+  );
+});
+
+test('playhead geometry clamps band within staff and transforms bounding boxes', () => {
+  const rect = playheadRect({ x: 50, y: 20, width: 10, height: 15 }, { x: 40, y: 10, width: 300, height: 80 }, 60);
+  assert.deepEqual(rect, { x: 40, y: 10, width: 80, height: 80 });
+
+  const transformed = transformBox({ x: 10, y: 20, width: 30, height: 40 }, { a: 2, b: 0, c: 0, d: 2, e: 5, f: -5 });
+  assert.deepEqual(transformed, { x: 25, y: 35, width: 60, height: 80 });
+});
+
+test('lead-in normalises settings, persists safely, and schedules countdown beats', () => {
+  const storage = memoryStorage();
+  assert.deepEqual(normalise({ v: 1, wait: 999, bars: 99, clicks: false }), { ...LEAD_DEFAULTS, clicks: false });
+  saveLeadIn(storage, { wait: 5, bars: 2, clicks: false });
+  assert.deepEqual(loadLeadIn(storage), { v: 1, wait: 5, bars: 2, clicks: false });
+
+  const countdown = new LeadInCountdown({
+    wait: 1,
+    countIn: 2,
+    total: 3,
+    beats: [
+      { time: -2, number: 1, accent: true },
+      { time: -1, number: 2, accent: false },
+    ],
+    clicks: [],
+  });
+  assert.equal(countdown.finished, false);
+  countdown.cancel();
+  assert.equal(countdown.cancelled, true);
+});
+
+test('play-along clamps gains and persists non-default part volumes', () => {
+  const storage = memoryStorage();
+  assert.equal(volumeOf(null, 2), DEFAULT_VOLUME);
+  assert.equal(gainOf(50), 0.5);
+  assert.equal(gainOf(150), 1);
+
+  savePlayAlong(storage, 'cork', { part: 2, volumes: { 1: 100, 2: 65 } });
+  const loaded = loadPlayAlong(storage, 'cork');
+  assert.equal(loaded.part, 2);
+  assert.equal(volumeOf(loaded, 1), 100);
+  assert.equal(volumeOf(loaded, 2), 65);
+});
+
+test('follow state ignores own programmatic scrolls and disables on user interaction', () => {
+  let now = 1000;
+  const state = new FollowState(() => now);
+  state.start();
+  state.ownScroll(0, 200);
+  now = 1050;
+  assert.equal(state.scrolled(120), false);
+  assert.equal(state.on, true);
+
+  now = 3000; // user scroll outside settle window
+  assert.equal(state.scrolled(500), true);
+  assert.equal(state.on, false);
+
+  assert.equal(isScrollKey('PageDown', false), true);
+  assert.equal(isScrollKey('PageDown', true), false);
+  assert.equal(scrollDelta({ top: 100, bottom: 120 }, { top: 50, bottom: 250 }), 0);
+  assert.equal(followView(true, true).label, 'Following');
+});
+
+test('audio-session detects iPad/iPhone touch and resolves ensureRunning cleanly', async () => {
+  assert.equal(isAppleTouch({ userAgent: 'Mozilla/5.0 (iPhone)', maxTouchPoints: 5 }), true);
+  assert.equal(isAppleTouch({ userAgent: 'Mozilla/5.0 (Macintosh)', maxTouchPoints: 5 }), true);
+  assert.equal(isAppleTouch({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)', maxTouchPoints: 0 }), false);
+
+  let state: AudioContextState = 'suspended';
+  const resumed = await ensureRunning({
+    get state() { return state; },
+    async resume() { state = 'running'; },
+  }, 50);
+  assert.equal(resumed, true);
+
+  const session = { type: 'ambient' };
+  const unlock = new AudioUnlock({ nav: { audioSession: session } as Navigator & { audioSession?: { type: string } } });
+  unlock.tap(null);
+  assert.equal(session.type, 'playback');
+  unlock.release();
+  assert.equal(session.type, 'ambient');
+});
+
+test('keep-awake handles settings and missing WakeLock API without throwing', () => {
+  const storage = memoryStorage();
+  assert.equal(readSetting(storage), true);
+  assert.equal(wantsLock({ switchOn: true, onPage: true, playing: false, visible: true }), true);
+  assert.equal(wantsLock({ switchOn: false, onPage: true, playing: false, visible: true }), false);
+  assert.doesNotThrow(() => bindKeepAwake(null, null));
+});

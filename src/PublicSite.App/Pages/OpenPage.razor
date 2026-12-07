@@ -1,0 +1,305 @@
+@page "/open"
+@inject CatalogStore Catalog
+@inject SessionStore Sessions
+@inject LocalEngraverService Engraver
+@inject PrefsService Prefs
+@inject NavigationManager Nav
+
+<PageTitle>Open .bww / .bwwm · The Piper's Tunebook</PageTitle>
+
+<div class="folio-open-box">
+    <div>
+        <span class="m-tag">Runs 100% locally in your browser</span>
+        <h1>Open a .bww or .bwwm file</h1>
+        <p style="color: var(--ink-muted); margin: 6px 0 0;">
+            Choose one or more <code>.bww</code> files or a multi-part <code>.bwwm</code> arrangement from your computer.
+            <strong>Nothing is uploaded</strong> — parsing, note lettering, engraving, and playback all happen inside this browser tab.
+        </p>
+    </div>
+
+    @if (!_verovioAvailable)
+    {
+        <div class="m-panel" role="alert">
+            <p>This build does not include the Verovio WebAssembly music engraver (<code>verovio/</code>), so local file engraving is unavailable.</p>
+        </div>
+    }
+
+    <div class="folio-dropzone">
+        <div class="m-label">Path 1: Multiple .bww → Combine &amp; Export .bwwm &nbsp;|&nbsp; Path 2: Open .bwwm directly</div>
+        <label class="m-btn m-btn--primary folio-dropzone__pick">
+            <InputFile OnChange="OnFilesSelectedAsync" multiple accept=".bww,.BWW,.bwwm,.BWWM,text/plain,application/xml,text/xml" disabled="@(!_verovioAvailable || _busy)" />
+            Choose .bww or .bwwm file(s)
+        </label>
+        <p role="status" aria-live="polite" style="margin:0; color: var(--ink-muted); font-size: 14px;">@_status</p>
+    </div>
+
+    @if (_errors.Count > 0)
+    {
+        <div class="m-panel" role="alert">
+            <div class="m-label" style="color: var(--note-ornament);">Problems</div>
+            <ul style="margin: 6px 0 0; padding-left: 20px; color: var(--note-ornament);">
+                @foreach (var err in _errors)
+                {
+                    <li>@err</li>
+                }
+            </ul>
+        </div>
+    }
+
+    @if (Sessions.ComposerParts.Count > 0)
+    {
+        <section class="m-panel" aria-label="Multi-part arrangement composer">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap: 10px; margin-bottom: 12px;">
+                <div>
+                    <h2 class="m-panel__title" style="margin:0;">Combine parts into a .bwwm arrangement</h2>
+                    <p style="margin:4px 0 0; color: var(--ink-muted); font-size: 14px;">
+                        Name or reorder parts below. Aligned parts play together and stack into a multi-staff score.
+                    </p>
+                </div>
+                <div style="display:flex; gap: 8px; flex-wrap:wrap;">
+                    <label class="m-btn m-btn--secondary folio-dropzone__pick">
+                        <InputFile OnChange="OnAddComposerFilesAsync" multiple accept=".bww,.BWW,text/plain" disabled="@_busy" />
+                        + Add .bww part
+                    </label>
+                    <button type="button" class="m-btn m-btn--subtle" disabled="@_busy" @onclick="() => Sessions.ClearComposer()">Clear</button>
+                </div>
+            </div>
+
+            <ol class="folio-composer-list">
+                @for (var i = 0; i < Sessions.ComposerParts.Count; i++)
+                {
+                    var index = i;
+                    var part = Sessions.ComposerParts[index];
+                    <li class="folio-composer-row">
+                        <div class="folio-composer-row__top">
+                            <div style="display:flex; align-items:center; gap: 8px; flex-wrap:wrap;">
+                                <span class="m-tunedock__swatch kt-part-@((index % 4) + 1)" aria-hidden="true"></span>
+                                <strong>Part @(index + 1)</strong>
+                                <span style="font-size: 13px; color: var(--ink-muted);">@part.FileName (@part.Tune.Measures.Count bars)</span>
+                                @if (index == 0)
+                                {
+                                    <span class="m-tag">Reference part</span>
+                                }
+                                else if (part.Stacks)
+                                {
+                                    <span class="m-tag">Plays together &amp; stacks</span>
+                                }
+                                else if (part.PlaysTogether)
+                                {
+                                    <span class="m-tag m-tag--muted">Plays together · @(part.CompatibilityReason)</span>
+                                }
+                                else
+                                {
+                                    <span class="m-tag m-tag--warn">Mismatch: @(part.CompatibilityReason)</span>
+                                }
+                            </div>
+                            <div style="display:flex; gap: 6px;">
+                                <button type="button" class="m-btn m-btn--subtle" disabled="@(index == 0 || _busy)" @onclick="() => Sessions.MoveComposerPart(index, -1)">↑</button>
+                                <button type="button" class="m-btn m-btn--subtle" disabled="@(index == Sessions.ComposerParts.Count - 1 || _busy)" @onclick="() => Sessions.MoveComposerPart(index, 1)">↓</button>
+                                <button type="button" class="m-btn m-btn--subtle m-btn--danger" disabled="@_busy" @onclick="() => Sessions.RemoveComposerPart(index)">Remove</button>
+                            </div>
+                        </div>
+                        <div class="folio-composer-row__fields">
+                            <label>
+                                <span class="m-label">Part name</span>
+                                <input type="text"
+                                       value="@part.Name"
+                                       @onchange="(e) => Sessions.UpdateComposerPart(index, e.Value?.ToString() ?? string.Empty, part.Description)" />
+                            </label>
+                            <label>
+                                <span class="m-label">Description (optional)</span>
+                                <input type="text"
+                                       value="@(part.Description ?? "")"
+                                       placeholder="e.g. Lead pipes, Harmony"
+                                       @onchange="(e) => Sessions.UpdateComposerPart(index, part.Name, e.Value?.ToString())" />
+                            </label>
+                        </div>
+                    </li>
+                }
+            </ol>
+
+            <div style="display:flex; flex-wrap:wrap; gap: 10px; margin-top: 16px;">
+                <button type="button" class="m-btn m-btn--primary" disabled="@_busy" @onclick="OpenComposerInPracticeAsync">
+                    @(_busy ? "Engraving…" : "Open in Practice View")
+                </button>
+                <button type="button" class="m-btn m-btn--secondary" disabled="@_busy" @onclick="DownloadComposedBwwmAsync">
+                    Download .bwwm
+                </button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private const long MaxUploadBytes = 4 * 1024 * 1024;
+    private bool _verovioAvailable = true;
+    private bool _busy;
+    private string _status = "Select a single .bww, multiple .bww files to combine, or a .bwwm arrangement.";
+    private List<string> _errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var manifest = await Catalog.GetCatalogAsync();
+        _verovioAvailable = manifest.VerovioReady || await Engraver.IsVerovioAvailableAsync();
+        if (!_verovioAvailable)
+            _status = "The Verovio WebAssembly engraver is missing from this build.";
+    }
+
+    private async Task OnFilesSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _errors = [];
+        var files = e.GetMultipleFiles(20);
+        if (files.Count == 0) return;
+
+        _busy = true;
+        try
+        {
+            if (files.Count == 1 && files[0].Name.EndsWith(".bwwm", StringComparison.OrdinalIgnoreCase))
+            {
+                await OpenDirectBwwmAsync(files[0]);
+                return;
+            }
+
+            if (files.Count == 1 && files[0].Name.EndsWith(".bww", StringComparison.OrdinalIgnoreCase) && Sessions.ComposerParts.Count == 0)
+            {
+                await OpenSingleBwwAsync(files[0]);
+                return;
+            }
+
+            await AddFilesToComposerCoreAsync(files);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OnAddComposerFilesAsync(InputFileChangeEventArgs e)
+    {
+        _errors = [];
+        var files = e.GetMultipleFiles(20);
+        if (files.Count == 0) return;
+
+        _busy = true;
+        try
+        {
+            await AddFilesToComposerCoreAsync(files);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenSingleBwwAsync(IBrowserFile file)
+    {
+        _status = $"Reading and engraving {file.Name} (first load fetches Verovio WASM once)…";
+        StateHasChanged();
+
+        var bytes = await ReadBytesAsync(file);
+        var (ok, error, arrangement) = await Sessions.OpenSingleBwwAsync(file.Name, bytes, Engraver);
+        if (!ok || arrangement is null)
+        {
+            _errors.Add(error ?? $"Could not open {file.Name}.");
+            _status = "Could not open file.";
+            return;
+        }
+
+        Nav.NavigateTo($"session/{arrangement.Id}");
+    }
+
+    private async Task OpenDirectBwwmAsync(IBrowserFile file)
+    {
+        _status = $"Reading and engraving {file.Name}…";
+        StateHasChanged();
+
+        var bytes = await ReadBytesAsync(file);
+        var (ok, error, arrangement) = await Sessions.OpenBwwmAsync(file.Name, bytes, Engraver);
+        if (!ok || arrangement is null)
+        {
+            _errors.Add(error ?? $"Could not open {file.Name}.");
+            _status = "Could not open .bwwm file.";
+            return;
+        }
+
+        Nav.NavigateTo($"session/{arrangement.Id}");
+    }
+
+    private async Task AddFilesToComposerCoreAsync(IReadOnlyList<IBrowserFile> files)
+    {
+        var payloads = new List<(string, byte[])>();
+        foreach (var file in files)
+        {
+            if (file.Name.EndsWith(".bwwm", StringComparison.OrdinalIgnoreCase))
+            {
+                _errors.Add($"{file.Name}: open .bwwm files on their own, or add individual .bww files to combine.");
+                continue;
+            }
+            payloads.Add((file.Name, await ReadBytesAsync(file)));
+        }
+
+        if (payloads.Count == 0) return;
+        var addErrors = Sessions.AddFilesToComposer(payloads);
+        _errors.AddRange(addErrors);
+        _status = $"Loaded {Sessions.ComposerParts.Count} part(s) into the arrangement composer.";
+    }
+
+    private async Task OpenComposerInPracticeAsync()
+    {
+        _errors = [];
+        _busy = true;
+        _status = "Engraving parts (first load fetches Verovio WASM once)…";
+        StateHasChanged();
+
+        try
+        {
+            var (ok, error, arrangement) = await Sessions.CommitComposerToSessionAsync(Engraver);
+            if (!ok || arrangement is null)
+            {
+                _errors.Add(error ?? "Could not engrave arrangement.");
+                _status = "Engraving failed.";
+                return;
+            }
+
+            var alignedNames = arrangement.Parts.Skip(1).Where(p => p.PlaysTogether).Select(p => p.Name).ToList();
+            var query = alignedNames.Count > 0 ? $"?along={Uri.EscapeDataString(string.Join(",", alignedNames))}" : "";
+            Nav.NavigateTo($"session/{arrangement.Id}{query}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DownloadComposedBwwmAsync()
+    {
+        _errors = [];
+        try
+        {
+            var xml = Sessions.BuildComposerBwwmXml();
+            var title = Sessions.ComposerParts.FirstOrDefault()?.Tune.Title;
+            var stem = string.IsNullOrWhiteSpace(title) ? "arrangement" : Slugify(title);
+            await Prefs.DownloadTextFileAsync($"{stem}.bwwm", xml, "application/xml;charset=utf-8");
+            _status = $"Downloaded {stem}.bwwm.";
+        }
+        catch (Exception ex)
+        {
+            _errors.Add(ex.Message);
+        }
+    }
+
+    private static async Task<byte[]> ReadBytesAsync(IBrowserFile file)
+    {
+        await using var stream = file.OpenReadStream(MaxUploadBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private static string Slugify(string text)
+    {
+        var chars = text.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray();
+        var s = string.Join('-', new string(chars).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        return string.IsNullOrEmpty(s) ? "arrangement" : s;
+    }
+}

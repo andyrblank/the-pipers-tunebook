@@ -1,30 +1,37 @@
 # Adding a tune
 
-A tune is a folder in `tunes/` named after its slug (lower-case words joined by hyphens), holding its `.bww` file(s)
-and a `tune.json`:
+A tune is a folder in `tunes/` named after its slug (lower-case words joined by hyphens), containing a `tune.json` and
+either its `.bww` files or a multi-part `.bwwm` file:
 
 ```json
 {
   "title": "An Example March",
-  "type": "March",
+  "type": "4/4 March",
   "composer": "Traditional",
-  "melody": "Traditional; printed in <a collection>, <year>.",
-  "setting": { "by": "Your Name", "licence": "CC0-1.0", "source": "Written for this site" },
-  "parts": [ { "name": "Melody", "bww": ["an-example-march.bww"] } ]
+  "parts": [
+    { "name": "Piper 1", "bww": ["example-piper-1.bww"] },
+    { "name": "Piper 2", "bww": ["example-piper-2.bww"] }
+  ]
 }
 ```
 
-## The rules (the build checks the fields; a reviewer checks the facts)
+Or referencing a `.bwwm` arrangement directly:
 
-1. **The melody is in the public domain.** It was published in 1930 or earlier and its composer died in 1955 or
-   earlier, or it is traditional. Say why in `melody`.
-2. **You may share the setting.** The `.bww` is a separate work from the melody: its gracenotes, embellishments and
-   harmony were written by someone. It is fine when you wrote it yourself, copied it from a collection that is itself
-   in the public domain (name it in `setting.source`), or its author dedicated it to the public domain or licensed it
-   under CC BY 4.0. Settings from tune collections, band books and websites usually are **not** fine, even when the
-   melody is old.
-3. **The licence is `CC0-1.0` or `CC-BY-4.0`.** New settings written for this site use CC0.
-4. **The `.bww` parses cleanly.** Run the build: it refuses parse errors and reports bars that don't add up.
+```json
+{
+  "title": "An Example March",
+  "type": "4/4 March",
+  "composer": "Traditional",
+  "bwwm": "example.bwwm"
+}
+```
 
-When in doubt, leave the tune out and ask in the pull request. `docs/tune-rights.md` is the review of the first
-candidates.
+## Checks & Guidelines
+
+1. **Good-faith sharing:** Make sure tunes contributed to `tunes/` are traditional, written by you, or shared with
+   permission. All music on the site is covered by the footer's good-faith disclaimer and contact link.
+2. **Valid `tune.json`:** `title` and either `parts` or `bwwm` are required (not both). Optional `melody` and `setting`
+   fields may be included for attribution notes. Unknown JSON fields are refused by the build so typos are caught early.
+3. **Clean `.bww` / `.bwwm` files:** Run `SiteBuilder` to ensure files parse without diagnostics and check any bar-length
+   warnings. Multi-part tunes with compatible single-file parts will automatically produce a `.bwwm` download and
+   pre-engraved stacked scores.

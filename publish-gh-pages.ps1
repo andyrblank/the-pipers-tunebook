@@ -5,6 +5,8 @@
 param(
     [switch]$SkipBuild,
     [switch]$ExcludeSamples,
+    [string]$BaseHref = "/the-pipers-tunebook/",
+    [string]$Contact = "",
     [string]$Remote = "origin",
     [string]$Branch = "gh-pages"
 )
@@ -16,8 +18,9 @@ Push-Location $root
 try {
     if (-not $SkipBuild) {
         $renderRoot = Resolve-Path (Join-Path $root "..\bww-render")
-        Write-Host "==> Publishing BwwRender.Browser..."
-        dotnet publish (Join-Path $renderRoot "src\BwwRender.Browser") -c Release
+        Write-Host "==> Publishing PublicSite.App..."
+        dotnet publish (Join-Path $root "src\PublicSite.App\PublicSite.App.csproj") -c Release
+        if ($LASTEXITCODE -ne 0) { throw "PublicSite.App publish failed with exit code $LASTEXITCODE." }
 
         $argsList = @("--tunes", "tunes")
         if (-not $ExcludeSamples -and (Test-Path (Join-Path $root "samples"))) {
@@ -25,9 +28,13 @@ try {
         }
         $argsList += @(
             "--out", "site",
-            "--browser", (Join-Path $renderRoot "src\BwwRender.Browser\bin\Release\net10.0\publish\wwwroot"),
+            "--app", (Join-Path $root "src\PublicSite.App\bin\Release\net10.0\publish\wwwroot"),
+            "--base-href", $BaseHref,
             "--verovio-js", (Join-Path $renderRoot "native\out\verovio-js")
         )
+        if (-not [string]::IsNullOrWhiteSpace($Contact)) {
+            $argsList += @("--contact", $Contact)
+        }
 
         Write-Host "==> Building static site into ./site..."
         dotnet run --project src/SiteBuilder -c Release -- @argsList

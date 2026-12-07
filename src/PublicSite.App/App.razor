@@ -1,0 +1,16 @@
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>Not found · The Piper's Tunebook</PageTitle>
+        <LayoutView Layout="@typeof(MainLayout)">
+            <div class="m-panel">
+                <h1>Page not found</h1>
+                <p>That page does not exist in this tunebook.</p>
+                <a class="m-btn m-btn--primary" href="">Back to all tunes</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

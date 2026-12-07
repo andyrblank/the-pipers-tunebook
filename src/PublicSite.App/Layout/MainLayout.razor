@@ -1,0 +1,83 @@
+@inherits LayoutComponentBase
+@inject CatalogStore Catalog
+@inject PrefsService Prefs
+@implements IDisposable
+
+<div class="folio-shell">
+    <div class="folio-tartan-bar" aria-hidden="true"></div>
+    <header class="folio-header">
+        <div class="folio-header__inner">
+            <a class="folio-brand" href="">
+                <span class="folio-crest" aria-hidden="true">PT</span>
+                <span class="folio-brand__title">The Piper's Tunebook</span>
+            </a>
+
+            <div class="folio-header__actions">
+                <nav class="folio-nav" aria-label="Site">
+                    <NavLink class="folio-nav__link" href="" Match="NavLinkMatch.All">Tunes</NavLink>
+                    <NavLink class="folio-nav__link" href="open">Open .bww / .bwwm</NavLink>
+                    <NavLink class="folio-nav__link" href="letters">The letters</NavLink>
+                </nav>
+                <button type="button" class="folio-theme-btn" @onclick="ToggleThemeAsync" aria-label="Switch color theme">
+                    @(Prefs.Theme == "dark" ? "Day" : "Night")
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="folio-main" tabindex="-1">
+        @Body
+    </main>
+
+    <footer class="folio-footer">
+        <div class="folio-disclaimer">
+            <p>
+                @_disclaimer
+                @if (!string.IsNullOrWhiteSpace(_contact))
+                {
+                    <text> </text>
+                    @if (_contact.Contains('@', StringComparison.Ordinal) && !_contact.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <a href="mailto:@_contact">@_contact</a>
+                    }
+                    else
+                    {
+                        <a href="@_contact" target="_blank" rel="noopener noreferrer">Report an issue</a>
+                    }
+                }
+            </p>
+        </div>
+        <p>
+            <a href="https://github.com/andyrblank/the-pipers-tunebook" target="_blank" rel="noopener noreferrer">MIT-licensed open source on GitHub</a>.
+            Engraved by <a href="https://www.verovio.org/" target="_blank" rel="noopener noreferrer">Verovio</a>;
+            chanter samples by <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/" target="_blank" rel="noopener noreferrer">IowaSpaceWizard (CC0)</a>.
+        </p>
+    </footer>
+</div>
+
+@code {
+    private string _disclaimer = CatalogStore.DefaultDisclaimer;
+    private string _contact = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Prefs.OnChanged += HandleChanged;
+        await Prefs.EnsureLoadedAsync();
+        try
+        {
+            var manifest = await Catalog.GetCatalogAsync();
+            if (!string.IsNullOrWhiteSpace(manifest.Disclaimer)) _disclaimer = manifest.Disclaimer;
+            _contact = manifest.Contact;
+        }
+        catch
+        {
+            // Keep default disclaimer when catalog.json fails to load.
+        }
+    }
+
+    private Task ToggleThemeAsync() => Prefs.ToggleThemeAsync();
+
+    private void HandleChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Prefs.OnChanged -= HandleChanged;
+}

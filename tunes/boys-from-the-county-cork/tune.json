@@ -1,0 +1,19 @@
+{
+  "title": "Boys from the County Cork",
+  "type": "4/4 March",
+  "composer": "Traditional",
+  "parts": [
+    {
+      "name": "Piper 1",
+      "bww": [
+        "boys-from-the-county-cork-piper-1.bww"
+      ]
+    },
+    {
+      "name": "Piper 2",
+      "bww": [
+        "boys-from-the-county-cork-piper-2.bww"
+      ]
+    }
+  ]
+}

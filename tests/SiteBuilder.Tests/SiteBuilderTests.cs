@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using BwwRender;
 using BwwRender.Engraving;
+using BwwRender.Pdf;
 using PublicSite.SiteBuilder;
 
 namespace SiteBuilder.Tests;
@@ -11,7 +12,9 @@ public class TuneFileTests
     private static string Repo([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 
-    private static string NewTune(object json, string bww = "\"T\",(T,L,0,0,Times New Roman,16,700,0,0,18,0,0,0)\n& sharpf sharpc 4_4 I! A_4 B_4 C_4 D_4 !I\n")
+    private const string SimpleBww = "\"T\",(T,L,0,0,Times New Roman,16,700,0,0,18,0,0,0)\n& sharpf sharpc 4_4 I! A_4 B_4 C_4 D_4 !I\n";
+
+    private static string NewTune(object json, string bww = SimpleBww)
     {
         var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"), "a-tune")).FullName;
         File.WriteAllText(Path.Combine(folder, "tune.json"), JsonSerializer.Serialize(json));
@@ -19,63 +22,88 @@ public class TuneFileTests
         return folder;
     }
 
-    private static object Good(string licence = "CC0-1.0", string melody = "Traditional", string by = "A Piper") => new
-    {
-        title = "A Tune", melody, setting = new { by, licence }, parts = new[] { new { name = "Melody", bww = new[] { "a-tune.bww" } } },
-    };
-
     [Fact]
-    public void The_samples_all_load_with_their_rights()
+    public void The_samples_all_load()
     {
         var problems = new List<string>();
         var tunes = TuneFiles.LoadAll(Path.Combine(Repo(), "samples"), problems);
 
         Assert.Empty(problems);
         Assert.Equal(4, tunes.Count);
-        Assert.All(tunes, t => Assert.Equal("CC0-1.0", t.File.Setting.Licence));
         Assert.All(tunes, t => Assert.True(t.File.Sample));
     }
 
-    [Theory]
-    [InlineData("CC0-1.0")]
-    [InlineData("CC-BY-4.0")]
-    public void A_tune_with_an_open_licence_loads(string licence)
+    [Fact]
+    public void The_demo_two_part_tune_loads()
     {
         var problems = new List<string>();
-        Assert.NotNull(TuneFiles.Load(NewTune(Good(licence)), problems));
+        var tunes = TuneFiles.LoadAll(Path.Combine(Repo(), "tunes"), problems);
+
+        Assert.Empty(problems);
+        var cork = Assert.Single(tunes, t => t.Slug == "boys-from-the-county-cork");
+        Assert.Equal(2, cork.Parts.Count);
+    }
+
+    [Fact]
+    public void A_tune_without_melody_or_setting_loads_under_good_faith_disclaimer()
+    {
+        var problems = new List<string>();
+        var minimal = new { title = "A Tune", type = "March", parts = new[] { new { name = "Melody", bww = new[] { "a-tune.bww" } } } };
+
+        var loaded = TuneFiles.Load(NewTune(minimal), problems);
+
+        Assert.NotNull(loaded);
         Assert.Empty(problems);
     }
 
-    [Theory]
-    [InlineData("", "Traditional", "A Piper", "setting.licence")]
-    [InlineData("All rights reserved", "Traditional", "A Piper", "setting.licence")]
-    [InlineData("CC-BY-NC-4.0", "Traditional", "A Piper", "setting.licence")]
-    [InlineData("CC0-1.0", "", "A Piper", "melody")]
-    [InlineData("CC0-1.0", "Traditional", "", "setting.by")]
-    public void A_tune_without_clear_rights_is_refused(string licence, string melody, string by, string field)
+    [Fact]
+    public void A_tune_with_bwwm_loads_its_parts()
     {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"), "multi-tune")).FullName;
+        var xml = BwwmWriter.Write([
+            new BwwmPartInput("piper-1", "Piper 1", null, 1, SimpleBww),
+            new BwwmPartInput("piper-2", "Piper 2", null, 2, SimpleBww),
+        ]);
+        File.WriteAllText(Path.Combine(folder, "demo.bwwm"), xml);
+        File.WriteAllText(Path.Combine(folder, "tune.json"), """{ "title": "Multi", "bwwm": "demo.bwwm" }""");
         var problems = new List<string>();
-        Assert.Null(TuneFiles.Load(NewTune(Good(licence, melody, by)), problems));
-        Assert.Contains(problems, p => p.Contains(field));
+
+        var loaded = TuneFiles.Load(folder, problems);
+
+        Assert.NotNull(loaded);
+        Assert.Empty(problems);
+        Assert.NotNull(loaded.BwwmPath);
+        Assert.Equal(2, loaded.Parts.Count);
+    }
+
+    [Fact]
+    public void A_tune_with_both_bwwm_and_parts_is_refused()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"), "both-tune")).FullName;
+        File.WriteAllText(Path.Combine(folder, "demo.bwwm"), BwwmWriter.Write([new BwwmPartInput("p1", "P1", null, 1, SimpleBww)]));
+        File.WriteAllText(Path.Combine(folder, "a.bww"), SimpleBww);
+        File.WriteAllText(Path.Combine(folder, "tune.json"), """{ "title": "Both", "bwwm": "demo.bwwm", "parts": [{ "name": "P1", "bww": ["a.bww"] }] }""");
+        var problems = new List<string>();
+
+        Assert.Null(TuneFiles.Load(folder, problems));
+        Assert.Contains(problems, p => p.Contains("either \"bwwm\" or \"parts\""));
     }
 
     [Fact]
     public void A_bww_outside_the_tune_folder_is_refused()
     {
         var problems = new List<string>();
-        var tune = new { title = "A Tune", melody = "Traditional", setting = new { by = "A", licence = "CC0-1.0" },
-            parts = new[] { new { name = "Melody", bww = new[] { "../../elsewhere.bww" } } } };
+        var tune = new { title = "A Tune", parts = new[] { new { name = "Melody", bww = new[] { "../../elsewhere.bww" } } } };
 
         Assert.Null(TuneFiles.Load(NewTune(tune), problems));
         Assert.Contains(problems, p => p.Contains("inside the tune's folder"));
     }
 
     [Fact]
-    public void An_unknown_field_is_refused_so_a_typo_in_the_rights_is_not_ignored()
+    public void An_unknown_field_is_refused()
     {
         var problems = new List<string>();
-        var tune = new { title = "A Tune", melody = "Traditional", setting = new { by = "A", licence = "CC0-1.0", licnse = "x" },
-            parts = new[] { new { name = "Melody", bww = new[] { "a-tune.bww" } } } };
+        var tune = new { title = "A Tune", typoField = "x", parts = new[] { new { name = "Melody", bww = new[] { "a-tune.bww" } } } };
 
         Assert.Null(TuneFiles.Load(NewTune(tune), problems));
         Assert.NotEmpty(problems);
@@ -100,10 +128,16 @@ public class BuilderTests
         public byte[] Make(IReadOnlyList<string> svgPages, string? keyLine) => "%PDF-fake"u8.ToArray();
     }
 
-    private static async Task<(BuildReport Report, string Out)> BuildSamples()
+    private static async Task<(BuildReport Report, string Out)> BuildSamples(string? contact = null, string baseHref = "/")
     {
         var output = Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"), "site");
-        var options = new BuildOptions { TuneFolders = [Path.Combine(Repo(), "samples")], Out = output, Web = Path.Combine(Repo(), "web") };
+        var options = new BuildOptions
+        {
+            TuneFolders = [Path.Combine(Repo(), "samples")],
+            Out = output,
+            BaseHref = baseHref,
+            Contact = contact ?? CommandLine.DefaultContact,
+        };
         return (await new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync(), output);
     }
 
@@ -116,13 +150,13 @@ public class BuilderTests
             TuneFolders = [Path.Combine(Repo(), "samples")],
             Out = "site",
             ProjectRoot = project,
-            Web = Path.Combine(Repo(), "web"),
         };
 
         var report = await new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync();
 
         Assert.Empty(report.Problems);
         Assert.True(File.Exists(Path.Combine(project, "site", "index.html")));
+        Assert.True(File.Exists(Path.Combine(project, "site", "data", "catalog.json")));
     }
 
     [Fact]
@@ -135,7 +169,6 @@ public class BuilderTests
             TuneFolders = [Path.Combine(Repo(), "samples")],
             Out = output,
             ProjectRoot = project,
-            Web = Path.Combine(Repo(), "web"),
         };
 
         var report = await new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync();
@@ -150,7 +183,7 @@ public class BuilderTests
         var project = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"))).FullName;
         var sentinel = Path.Combine(project, "keep.txt");
         File.WriteAllText(sentinel, "keep project contents");
-        var options = new BuildOptions { ProjectRoot = project, Out = project, Web = Path.Combine(project, "web") };
+        var options = new BuildOptions { ProjectRoot = project, Out = project };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync());
 
@@ -165,7 +198,7 @@ public class BuilderTests
         var project = Directory.CreateDirectory(Path.Combine(parent, "public-site")).FullName;
         var sentinel = Path.Combine(parent, "keep.txt");
         File.WriteAllText(sentinel, "keep parent contents");
-        var options = new BuildOptions { ProjectRoot = project, Out = parent, Web = Path.Combine(project, "web") };
+        var options = new BuildOptions { ProjectRoot = project, Out = parent };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync());
 
@@ -177,10 +210,10 @@ public class BuilderTests
     public async Task Refuses_to_clear_a_configured_source_folder()
     {
         var project = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"))).FullName;
-        var source = Directory.CreateDirectory(Path.Combine(project, "web")).FullName;
+        var source = Directory.CreateDirectory(Path.Combine(project, "app")).FullName;
         var sentinel = Path.Combine(source, "keep.txt");
         File.WriteAllText(sentinel, "keep source contents");
-        var options = new BuildOptions { ProjectRoot = project, Out = source, Web = source };
+        var options = new BuildOptions { ProjectRoot = project, Out = source, App = source };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync());
 
@@ -196,13 +229,13 @@ public class BuilderTests
         {
             var slug = $"tune-{i + 1}";
             var folder = Directory.CreateDirectory(Path.Combine(root, "tunes", slug)).FullName;
-            File.WriteAllText(Path.Combine(folder, "tune.json"), $$"""{ "title": "Tune {{i + 1}}", "melody": "Traditional", "setting": { "by": "A Piper", "licence": "CC0-1.0" }, "parts": [{ "name": "Melody", "bww": ["{{slug}}.bww"] }] }""");
+            File.WriteAllText(Path.Combine(folder, "tune.json"), $$"""{ "title": "Tune {{i + 1}}", "parts": [{ "name": "Melody", "bww": ["{{slug}}.bww"] }] }""");
             var tuneFile = Path.Combine(folder, $"{slug}.bww");
             File.WriteAllBytes(tuneFile, contents[i]);
             firstTuneFile ??= tuneFile;
         }
         var output = Path.Combine(root, "site");
-        var options = new BuildOptions { TuneFolders = [Path.Combine(root, "tunes")], Out = output, Web = Path.Combine(Repo(), "web") };
+        var options = new BuildOptions { TuneFolders = [Path.Combine(root, "tunes")], Out = output };
         var report = await new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync();
         return (report, output, firstTuneFile!);
     }
@@ -229,7 +262,7 @@ public class BuilderTests
 
         Assert.Contains(report.Problems, problem => problem.Contains("too large", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(1, report.Tunes);
-        Assert.True(File.Exists(Path.Combine(site, "tunes", "tune-2", "index.html")));
+        Assert.True(File.Exists(Path.Combine(site, "data", "tunes", "tune-2", "tune.json")));
     }
 
     [Fact]
@@ -252,51 +285,64 @@ public class BuilderTests
     }
 
     [Fact]
-    public async Task Builds_a_page_per_sample_tune_and_lists_them()
+    public async Task Builds_catalog_and_tune_data_for_every_sample_plus_404_redirect()
     {
-        var (report, site) = await BuildSamples();
+        var (report, site) = await BuildSamples(contact: "mailto:pipers@example.org", baseHref: "/tunebook/");
 
         Assert.Empty(report.Problems);
         Assert.Equal(4, report.Tunes);
-        var index = File.ReadAllText(Path.Combine(site, "index.html"));
+
+        var catalogText = File.ReadAllText(Path.Combine(site, "data", "catalog.json"));
+        using var doc = JsonDocument.Parse(catalogText);
+        var root = doc.RootElement;
+        Assert.Equal("The Piper's Tunebook", root.GetProperty("siteName").GetString());
+        Assert.Equal("mailto:pipers@example.org", root.GetProperty("contact").GetString());
+        Assert.Contains("good faith", root.GetProperty("disclaimer").GetString());
+        var layouts = root.GetProperty("layouts");
+        foreach (var key in new[] { "desktop", "phone", "print", "scoreDesktop", "scorePhone", "scorePrint" })
+            Assert.True(layouts.TryGetProperty(key, out _), $"Missing layout '{key}'");
+
         foreach (var slug in new[] { "amazing-grace", "auld-lang-syne", "barren-rocks-of-aden", "campbells-are-coming" })
         {
-            Assert.Contains($"tunes/{slug}/index.html", index);
-            Assert.True(File.Exists(Path.Combine(site, "tunes", slug, "index.html")));
-            Assert.True(File.Exists(Path.Combine(site, "tunes", slug, "1.timeline.json")));
-            Assert.True(File.Exists(Path.Combine(site, "tunes", slug, "1-letters.pdf")));
-            Assert.True(File.Exists(Path.Combine(site, "tunes", slug, $"{slug}.bww")));
+            Assert.Contains(slug, catalogText);
+            var dir = Path.Combine(site, "data", "tunes", slug);
+            Assert.True(File.Exists(Path.Combine(dir, "tune.json")));
+            Assert.True(File.Exists(Path.Combine(dir, "1-desktop.svg")));
+            Assert.True(File.Exists(Path.Combine(dir, "1-phone.svg")));
+            Assert.True(File.Exists(Path.Combine(dir, "1.timeline.json")));
+            Assert.True(File.Exists(Path.Combine(dir, "1-letters.pdf")));
+            Assert.True(File.Exists(Path.Combine(dir, "1-no-letters.pdf")));
+            Assert.True(File.Exists(Path.Combine(dir, $"{slug}.bww")));
         }
+
+        var desktop = File.ReadAllText(Path.Combine(site, "data", "tunes", "amazing-grace", "1-desktop.svg"));
+        var phone = File.ReadAllText(Path.Combine(site, "data", "tunes", "amazing-grace", "1-phone.svg"));
+        Assert.Contains("""id="m1-n1" """.Trim(), desktop);
+        Assert.Contains("""id="m1p-n1" """.Trim(), phone);
+        Assert.DoesNotContain("Engraved by Verovio", desktop);
+
+        var notFound = File.ReadAllText(Path.Combine(site, "404.html"));
+        Assert.Contains("pt:redirect", notFound);
+        Assert.Contains("/tunebook/", notFound);
+        Assert.Contains("tunes\\/", notFound);
     }
 
     [Fact]
-    public async Task A_tune_page_has_what_the_sheet_viewer_and_the_player_need()
+    public async Task Builds_bwwm_and_pre_engraved_stacked_score_for_boys_from_the_county_cork()
     {
-        var (_, site) = await BuildSamples();
-        var page = File.ReadAllText(Path.Combine(site, "tunes", "amazing-grace", "index.html"));
+        var output = Path.Combine(Path.GetTempPath(), "site-tests", Guid.NewGuid().ToString("n"), "site");
+        var options = new BuildOptions { TuneFolders = [Path.Combine(Repo(), "tunes")], Out = output };
 
-        Assert.Contains("data-sheet-viewer", page);
-        Assert.Contains("data-tune-player", page);
-        Assert.Contains("1.timeline.json", page);
-        Assert.Contains("""id="m1-n1" """.Trim(), page); // desktop ids carry the player's prefix
-        Assert.Contains("""id="m1p-n1" """.Trim(), page); // and phone ones theirs
-        Assert.DoesNotContain("Engraved by Verovio", page); // <desc> removed
-        Assert.Contains("CC0 1.0", page);
-        Assert.Contains("../../assets/js/tune-player.js", page);
-        Assert.Contains("A sample tune", page);
-    }
+        var report = await new Builder(options, new FakeEngraver(), new FakePdf()).BuildAsync();
 
-    [Fact]
-    public async Task The_open_page_says_nothing_is_uploaded_and_has_the_player_and_sheet_templates()
-    {
-        var (report, site) = await BuildSamples();
-        var page = File.ReadAllText(Path.Combine(site, "open", "index.html"));
-
-        Assert.Contains("nothing is uploaded", page);
-        Assert.Contains("data-open-sheet-template", page);
-        Assert.Contains("data-open-player-template", page);
-        Assert.Contains("pageWidth", page); // the site's Verovio layouts, so the Open page engraves the same way
-        Assert.Contains(report.Warnings, w => w.Contains("--browser")); // built without the engine here
+        Assert.Empty(report.Problems);
+        var dir = Path.Combine(output, "data", "tunes", "boys-from-the-county-cork");
+        Assert.True(File.Exists(Path.Combine(dir, "boys-from-the-county-cork.bwwm")));
+        Assert.True(File.Exists(Path.Combine(dir, "score-1-2-desktop.svg")));
+        Assert.True(File.Exists(Path.Combine(dir, "score-1-2-phone.svg")));
+        Assert.True(File.Exists(Path.Combine(dir, "score-1-2-letters.pdf")));
+        Assert.True(File.Exists(Path.Combine(dir, "score-1-2-no-letters.pdf")));
+        Assert.Contains("""id="k-n1" """.Trim(), File.ReadAllText(Path.Combine(dir, "score-1-2-desktop.svg")));
     }
 
     [Fact]
@@ -307,7 +353,7 @@ public class BuilderTests
         File.WriteAllText(Path.Combine(folder, "tune.json"), """{ "title": "Bad", "parts": [] }""");
         var output = Path.Combine(root, "site");
 
-        var report = await new Builder(new BuildOptions { TuneFolders = [Path.Combine(root, "tunes")], Out = output, Web = Path.Combine(Repo(), "web") },
+        var report = await new Builder(new BuildOptions { TuneFolders = [Path.Combine(root, "tunes")], Out = output },
             new FakeEngraver(), new FakePdf()).BuildAsync();
 
         Assert.NotEmpty(report.Problems);

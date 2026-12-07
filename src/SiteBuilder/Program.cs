@@ -1,17 +1,16 @@
-// site-builder: builds the static site from the tune folders, and serves it for a look.
+// site-builder: builds the static Blazor WASM SPA and pre-engraved tune data from the tune folders, and serves it.
 //
-//   site-builder --tunes tunes [--tunes samples] --out site [--web web]
-//                [--browser <BwwRender.Browser publish wwwroot>] [--verovio-js <folder with verovio-module.mjs, verovio.mjs and the licences>]
+//   site-builder [build] --tunes tunes [--tunes samples] --out site [--app <PublicSite.App publish wwwroot>]
+//                [--base-href /] [--contact <email-or-url>]
+//                [--verovio-js <folder with verovio-module.mjs, verovio.mjs and licences>]
 //                [--verovio-data <data>] [--verovio-library <library>]
 //   site-builder serve [folder] [port]        (defaults: site, 5080; http://127.0.0.1:5080/)
 //
 // Sheets are engraved by native Verovio in bww-render's worker process (BwwRender.Verovio.Worker.dll, carried next to
-// this program). Verovio is found from --verovio-data/--verovio-library, BWW_VEROVIO_DATA/BWW_VEROVIO_LIBRARY, a
-// native/out folder named by BWW_VEROVIO_NATIVE, or native/out in the bww-render this was built against
-// (native/build-verovio.sh makes it). The Open page's WebAssembly engine is --browser (dotnet publish of
-// BwwRender.Browser) and --verovio-js (native/fetch-verovio-js.sh makes it).
+// this program). Verovio is found from --verovio-data/--verovio-library, BWW_VEROVIO_DATA/BWW_VEROVio_LIBRARY, a
+// native/out folder named by BWW_VEROVIO_NATIVE, or native/out in the bww-render this was built against.
 //
-// The build exits 1 when a tune has a problem (a missing rights field, a parse error), so CI refuses the change.
+// The build exits 1 when a tune has a problem (a parse error, a broken tune.json, an unrenderable score), so CI refuses the change.
 using BwwRender.Pdf;
 using PublicSite.SiteBuilder;
 

@@ -1,0 +1,565 @@
+@page "/tune/{Slug}"
+@page "/session/{SessionId}"
+@inject CatalogStore Catalog
+@inject SessionStore Sessions
+@inject LocalEngraverService Engraver
+@inject PrefsService Prefs
+@inject NavigationManager Nav
+
+<PageTitle>@(_pageTitle) · The Piper's Tunebook</PageTitle>
+
+<div class="folio-practice">
+    <FolioSidebar ActiveKey="@(IsSession ? (SessionId ?? "") : (Slug ?? ""))" IsSession="@IsSession" />
+
+    <div class="folio-stage">
+        @if (_loading)
+        {
+            <div class="m-panel"><p>Loading tune…</p></div>
+        }
+        else if (_error is not null)
+        {
+            <div class="m-panel" role="alert">
+                <p>@_error</p>
+                <a class="m-btn m-btn--primary" href="">Back to all tunes</a>
+            </div>
+        }
+        else if (_viewModel is { } vm)
+        {
+            <header class="folio-tune-head">
+                <div>
+                    <p class="folio-crumb"><a href="">← All tunes</a></p>
+                    <h1>@vm.Title</h1>
+                    @if (!string.IsNullOrWhiteSpace(vm.Facts))
+                    {
+                        <p class="folio-tune-facts">@vm.Facts</p>
+                    }
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                    @if (vm.Sample)
+                    {
+                        <span class="m-tag m-tag--muted">Sample tune</span>
+                    }
+                    @if (IsSession)
+                    {
+                        <span class="m-tag">Local session</span>
+                        <button type="button" class="m-btn m-btn--secondary" @onclick="AddPartToSession">
+                            + Add part (.bww)
+                        </button>
+                    }
+                </div>
+            </header>
+
+            @if (vm.Problems.Count > 0)
+            {
+                <div class="m-panel" role="status">
+                    <div class="m-label">Parser &amp; bar notes</div>
+                    <ul style="margin: 6px 0 0; padding-left: 20px; color: var(--note-ornament); font-size: 14px;">
+                        @foreach (var p in vm.Problems)
+                        {
+                            <li>@p</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            @if (vm.Parts.Count > 1)
+            {
+                <div class="folio-parts-row">
+                    <nav class="m-seg" aria-label="Part">
+                        @foreach (var p in vm.Parts)
+                        {
+                            <button type="button"
+                                    class="m-seg__btn"
+                                    aria-current="@(p.Order == vm.ActivePart.Order ? "page" : null)"
+                                    @onclick="() => SelectPartAsync(p.Order)">
+                                @p.Name
+                            </button>
+                        }
+                    </nav>
+                </div>
+
+                @if (vm.OtherParts.Count > 0)
+                {
+                    <div class="folio-playalong-bar" aria-label="Play along with other parts">
+                        <span class="m-label" style="margin-right: 4px;">Play along:</span>
+                        @foreach (var other in vm.OtherParts)
+                        {
+                            var isSelected = _selectedAlongIds.Contains(other.Id);
+                            <label class="folio-swatch-chip" title="@(other.CompatibilityReason ?? "Plays together")">
+                                <input type="checkbox"
+                                       checked="@isSelected"
+                                       disabled="@(!other.PlaysTogether)"
+                                       @onchange="(e) => ToggleAlongAsync(other.Id, (bool)(e.Value ?? false))" />
+                                <span class="m-tunedock__swatch kt-part-@((other.Order % 4) + 1)" aria-hidden="true"></span>
+                                <span>@other.Name</span>
+                                @if (!other.PlaysTogether)
+                                {
+                                    <span class="m-tag m-tag--warn">Mismatch</span>
+                                }
+                                else if (!other.Stacks)
+                                {
+                                    <span class="m-tag m-tag--muted">Audio only</span>
+                                }
+                            </label>
+                        }
+                    </div>
+                }
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_scoreStatus))
+            {
+                <p class="m-sheetviewer__note" role="status">@_scoreStatus</p>
+            }
+
+            <div class="m-sheetviewer">
+                <div class="m-sheetviewer__bar">
+                    <div class="m-seg" role="group" aria-label="Sheet view">
+                        <button type="button"
+                                class="m-seg__btn"
+                                aria-current="@(Prefs.ShowLetters ? "page" : null)"
+                                @onclick="() => Prefs.SetShowLettersAsync(true)">
+                            With letters
+                        </button>
+                        <button type="button"
+                                class="m-seg__btn"
+                                aria-current="@(!Prefs.ShowLetters ? "page" : null)"
+                                @onclick="() => Prefs.SetShowLettersAsync(false)">
+                            No letters
+                        </button>
+                    </div>
+
+                    <label class="m-check m-dim-toggle">
+                        <input type="checkbox"
+                               checked="@Prefs.DimPaper"
+                               @onchange="(e) => Prefs.SetDimPaperAsync((bool)(e.Value ?? false))" />
+                        Dim paper
+                    </label>
+                </div>
+
+                <p class="site-key" style="margin-bottom: var(--space-3);">
+                    <strong>HG</strong> = High G &nbsp; <strong>HA</strong> = High A &nbsp;
+                    <strong>G</strong> = Low G &nbsp; <strong>A</strong> = Low A &nbsp;
+                    <strong class="site-key__dt">DT</strong> = D throw &nbsp;
+                    <strong class="site-key__dt">DS</strong> = D strike &nbsp;
+                    <strong class="site-key__birl">birl</strong> = birl mark (note keeps its letter)
+                </p>
+
+                <div class="folio-sheet-frame m-sheet @(Prefs.ShowLetters ? "" : "m-sheet--plain") @(Prefs.DimPaper ? "m-sheet--dim" : "")">
+                    <div class="m-sheet__col">
+                        @foreach (var svgHtml in _sheetSvgs)
+                        {
+                            <figure class="m-sheet__page">@((MarkupString)svgHtml)</figure>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <section class="m-panel" aria-label="Downloads">
+                <h2 class="m-panel__title">Print &amp; downloads</h2>
+                <div class="folio-downloads">
+                    @if (!IsSession && _tuneDetail is not null)
+                    {
+                        @foreach (var src in vm.ActivePart.Sources)
+                        {
+                            @if (!string.IsNullOrWhiteSpace(src.LettersPdfUrl))
+                            {
+                                <a class="m-btn m-btn--secondary" href="@src.LettersPdfUrl" target="_blank" rel="noopener">
+                                    @(vm.ActivePart.Sources.Count > 1 ? $"{src.Title}: " : "")PDF with letters
+                                </a>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(src.NoLettersPdfUrl))
+                            {
+                                <a class="m-btn m-btn--secondary" href="@src.NoLettersPdfUrl" target="_blank" rel="noopener">
+                                    @(vm.ActivePart.Sources.Count > 1 ? $"{src.Title}: " : "")PDF, no letters
+                                </a>
+                            }
+                            <a class="m-btn m-btn--secondary" href="@src.BwwUrl" download="@src.BwwFileName">
+                                @(vm.ActivePart.Sources.Count > 1 ? $"{src.Title}: " : "").bww file
+                            </a>
+                        }
+
+                        @if (_activeScoreArtifact is not null)
+                        {
+                            <a class="m-btn m-btn--primary" href="@_activeScoreArtifact.LettersPdfUrl" target="_blank" rel="noopener">
+                                Score PDF (with letters)
+                            </a>
+                            <a class="m-btn m-btn--secondary" href="@_activeScoreArtifact.NoLettersPdfUrl" target="_blank" rel="noopener">
+                                Score PDF (no letters)
+                            </a>
+                        }
+
+                        @if (!string.IsNullOrWhiteSpace(_tuneDetail.BwwmUrl))
+                        {
+                            <a class="m-btn m-btn--primary" href="@_tuneDetail.BwwmUrl" download="@($"{_tuneDetail.Slug}.bwwm")">
+                                Download .bwwm (all parts)
+                            </a>
+                        }
+                    }
+                    else if (IsSession && _sessionArrangement is not null)
+                    {
+                        <button type="button" class="m-btn m-btn--secondary" disabled="@_printing" @onclick="PrintLocalAsync">
+                            @(_printing ? "Preparing print…" : _showingScore ? "Print stacked score (A4)" : "Print with letters (A4)")
+                        </button>
+                        <button type="button" class="m-btn m-btn--secondary" @onclick="DownloadActiveBwwAsync">
+                            Download .bww (@vm.ActivePart.Name)
+                        </button>
+                        @if (_sessionArrangement.Parts.Count > 1)
+                        {
+                            <button type="button" class="m-btn m-btn--primary" @onclick="DownloadSessionBwwmAsync">
+                                Download .bwwm (all @_sessionArrangement.Parts.Count parts)
+                            </button>
+                        }
+                    }
+                </div>
+            </section>
+
+            <TunePlayerDock Slug="@vm.DockSlug"
+                            PartId="@vm.ActivePart.Id"
+                            PartName="@vm.ActivePart.Name"
+                            PartOrder="@vm.ActivePart.Order"
+                            Title="@vm.Title"
+                            Sources="@_dockSources"
+                            PlayAlongParts="@_dockAlongParts"
+                            SelectedAlongIds="@_selectedAlongIds"
+                            CanHideLetters="true"
+                            ShowLetters="@Prefs.ShowLetters"
+                            ShowLettersChanged="(v) => Prefs.SetShowLettersAsync(v)"
+                            DimPaper="@Prefs.DimPaper"
+                            DimPaperChanged="(v) => Prefs.SetDimPaperAsync(v)" />
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? Slug { get; set; }
+    [Parameter] public string? SessionId { get; set; }
+    [SupplyParameterFromQuery(Name = "part")] public string? PartQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "along")] public string? AlongQuery { get; set; }
+
+    private bool IsSession => !string.IsNullOrWhiteSpace(SessionId);
+
+    private bool _loading = true;
+    private bool _printing;
+    private string? _error;
+    private string _pageTitle = "Tune";
+    private TuneDetail? _tuneDetail;
+    private SessionArrangement? _sessionArrangement;
+    private TuneViewModel? _viewModel;
+    private List<string> _sheetSvgs = [];
+    private List<int> _selectedAlongIds = [];
+    private TuneScoreArtifact? _activeScoreArtifact;
+    private LocalScoreResult? _activeLocalScore;
+    private bool _showingScore;
+    private string? _scoreStatus;
+    private IReadOnlyList<TunePlayerDock.DockSource> _dockSources = [];
+    private IReadOnlyList<TunePlayerDock.DockAlongPart> _dockAlongParts = [];
+
+    private sealed record PartViewItem(
+        int Id, string Name, int Order, bool PlaysTogether, bool Stacks, string? CompatibilityReason,
+        IReadOnlyList<TuneSourceDetail> Sources, LocalEngravedPart? LocalPart);
+
+    private sealed record TuneViewModel(
+        string DockSlug, string Title, string Facts, bool Sample,
+        IReadOnlyList<string> Problems, IReadOnlyList<PartViewItem> Parts,
+        PartViewItem ActivePart, IReadOnlyList<PartViewItem> OtherParts);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Prefs.OnChanged += HandlePrefsChanged;
+        _loading = true;
+        _error = null;
+        _scoreStatus = null;
+        _activeScoreArtifact = null;
+        _activeLocalScore = null;
+        _showingScore = false;
+        _sheetSvgs = [];
+
+        try
+        {
+            if (IsSession)
+            {
+                _tuneDetail = null;
+                _sessionArrangement = Sessions.GetArrangement(SessionId!);
+                if (_sessionArrangement is null)
+                {
+                    _error = "That local session tune is no longer open in this tab.";
+                    _pageTitle = "Session expired";
+                    return;
+                }
+                await LoadSessionViewAsync();
+            }
+            else if (!string.IsNullOrWhiteSpace(Slug))
+            {
+                _sessionArrangement = null;
+                _tuneDetail = await Catalog.GetTuneAsync(Slug);
+                if (_tuneDetail is null)
+                {
+                    _error = $"Could not find tune '{Slug}'.";
+                    _pageTitle = "Tune not found";
+                    return;
+                }
+                await LoadLibraryViewAsync();
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadLibraryViewAsync()
+    {
+        var t = _tuneDetail!;
+        var parts = t.Parts.Select(p => new PartViewItem(
+            p.Id, p.Name, p.Order, p.PlaysTogether, p.Stacks, p.CompatibilityReason, p.Sources, null)).ToList();
+
+        var active = FindActivePart(parts);
+        var others = parts.Where(p => p.Id != active.Id).ToList();
+        ParseAlongSelection(others);
+
+        var facts = string.Join(" · ", new[] { t.Type, t.Composer }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        _pageTitle = parts.Count > 1 ? $"{t.Title} ({active.Name})" : t.Title;
+        _viewModel = new TuneViewModel(t.Slug, t.Title, facts, t.Sample, [], parts, active, others);
+
+        await ResolveLibrarySheetsAsync();
+        BuildDockConfig();
+    }
+
+    private async Task LoadSessionViewAsync()
+    {
+        var s = _sessionArrangement!;
+        var parts = s.Parts.Select((p, idx) => new PartViewItem(
+            p.SourceId, p.Name, idx, p.PlaysTogether, p.Stacks, p.CompatibilityReason, [], p)).ToList();
+
+        var active = FindActivePart(parts);
+        var others = parts.Where(p => p.Id != active.Id).ToList();
+        ParseAlongSelection(others);
+
+        var facts = string.Join(" · ", new[] { s.Type, s.Composer }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        _pageTitle = parts.Count > 1 ? $"{s.Title} ({active.Name})" : s.Title;
+        _viewModel = new TuneViewModel($"session-{s.Id}", s.Title, facts, false,
+            active.LocalPart?.Problems ?? [], parts, active, others);
+
+        await ResolveSessionSheetsAsync();
+        BuildDockConfig();
+    }
+
+    private PartViewItem FindActivePart(IReadOnlyList<PartViewItem> parts)
+    {
+        if (!string.IsNullOrWhiteSpace(PartQuery))
+        {
+            var match = parts.FirstOrDefault(p => string.Equals(p.Name, PartQuery, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+        }
+        return parts[0];
+    }
+
+    private void ParseAlongSelection(IReadOnlyList<PartViewItem> others)
+    {
+        var names = (AlongQuery ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        _selectedAlongIds = others
+            .Where(o => o.PlaysTogether && names.Contains(o.Name))
+            .Select(o => o.Id)
+            .ToList();
+    }
+
+    private async Task ResolveLibrarySheetsAsync()
+    {
+        var vm = _viewModel!;
+        var t = _tuneDetail!;
+        _showingScore = false;
+        _activeScoreArtifact = null;
+        _scoreStatus = null;
+
+        if (_selectedAlongIds.Count > 0)
+        {
+            var selectedOthers = vm.OtherParts.Where(o => _selectedAlongIds.Contains(o.Id)).ToList();
+            var cannotStack = selectedOthers.Where(o => !o.Stacks).ToList();
+            if (cannotStack.Count > 0)
+            {
+                _scoreStatus = "Plays together, can't be stacked: " +
+                    string.Join("; ", cannotStack.Select(p => $"{p.Name}: {p.CompatibilityReason}"));
+            }
+            else if (!vm.ActivePart.Stacks)
+            {
+                _scoreStatus = $"Plays together, can't be stacked: {vm.ActivePart.Name}: {vm.ActivePart.CompatibilityReason}";
+            }
+            else
+            {
+                var orderedIds = new[] { vm.ActivePart.Id }.Concat(_selectedAlongIds).OrderBy(id => id).ToList();
+                var artifact = t.Scores.FirstOrDefault(s =>
+                    s.PartIds.Count == orderedIds.Count && s.PartIds.OrderBy(x => x).SequenceEqual(orderedIds));
+                if (artifact is not null)
+                {
+                    _activeScoreArtifact = artifact;
+                    _showingScore = true;
+                    _sheetSvgs = [await Catalog.GetSvgAsync(artifact.DesktopSvgUrl) + await Catalog.GetSvgAsync(artifact.PhoneSvgUrl)];
+                    return;
+                }
+            }
+        }
+
+        var svgs = new List<string>(vm.ActivePart.Sources.Count);
+        foreach (var src in vm.ActivePart.Sources)
+        {
+            svgs.Add(await Catalog.GetSvgAsync(src.DesktopSvgUrl) + await Catalog.GetSvgAsync(src.PhoneSvgUrl));
+        }
+        _sheetSvgs = svgs;
+    }
+
+    private async Task ResolveSessionSheetsAsync()
+    {
+        var vm = _viewModel!;
+        var s = _sessionArrangement!;
+        _showingScore = false;
+        _activeLocalScore = null;
+        _scoreStatus = null;
+
+        if (_selectedAlongIds.Count > 0)
+        {
+            var selectedOthers = vm.OtherParts.Where(o => _selectedAlongIds.Contains(o.Id)).ToList();
+            var cannotStack = selectedOthers.Where(o => !o.Stacks).ToList();
+            if (cannotStack.Count > 0)
+            {
+                _scoreStatus = "Plays together, can't be stacked: " +
+                    string.Join("; ", cannotStack.Select(p => $"{p.Name}: {p.CompatibilityReason}"));
+            }
+            else if (!vm.ActivePart.Stacks)
+            {
+                _scoreStatus = $"Plays together, can't be stacked: {vm.ActivePart.Name}: {vm.ActivePart.CompatibilityReason}";
+            }
+            else
+            {
+                var scoreParts = new[] { vm.ActivePart }.Concat(selectedOthers)
+                    .OrderBy(p => p.Order)
+                    .Select(p => p.LocalPart!)
+                    .ToList();
+                var key = string.Join("-", scoreParts.Select(p => p.Id));
+                if (!s.ScoreCache.TryGetValue(key, out var cachedScore))
+                {
+                    cachedScore = await Engraver.EngraveScoreAsync(scoreParts, s.Title);
+                    if (cachedScore.Ok) s.ScoreCache[key] = cachedScore;
+                }
+
+                if (cachedScore.Ok)
+                {
+                    _activeLocalScore = cachedScore;
+                    _showingScore = true;
+                    _sheetSvgs = [cachedScore.DesktopSvg + cachedScore.PhoneSvg];
+                    return;
+                }
+                _scoreStatus = $"Selected parts play together but could not be stacked: {cachedScore.Error}";
+            }
+        }
+
+        var p = vm.ActivePart.LocalPart!;
+        _sheetSvgs = [p.DesktopSvg + p.PhoneSvg];
+    }
+
+    private void BuildDockConfig()
+    {
+        var vm = _viewModel!;
+        _dockSources = ToDockSources(vm.ActivePart, _showingScore);
+        _dockAlongParts = vm.OtherParts
+            .Where(o => o.PlaysTogether)
+            .Select(o => new TunePlayerDock.DockAlongPart(o.Id, o.Name, o.Order, ToDockSources(o, _showingScore)))
+            .ToList();
+    }
+
+    private static IReadOnlyList<TunePlayerDock.DockSource> ToDockSources(PartViewItem part, bool score)
+    {
+        if (part.LocalPart is { } lp)
+        {
+            return [new TunePlayerDock.DockSource(lp.SourceId, lp.Title, lp.Tempo, lp.Meter, part.Order, score, null, lp.Timeline)];
+        }
+        return part.Sources
+            .Select(s => new TunePlayerDock.DockSource(s.Id, s.Title, s.Tempo, s.Meter, part.Order, score, s.TimelineUrl, null))
+            .ToList();
+    }
+
+    private async Task SelectPartAsync(int partOrder)
+    {
+        var part = _viewModel!.Parts.First(p => p.Order == partOrder);
+        _selectedAlongIds.Remove(part.Id);
+        NavigateWithState(part.Name, _selectedAlongIds);
+        await Task.CompletedTask;
+    }
+
+    private async Task ToggleAlongAsync(int partId, bool on)
+    {
+        if (on && !_selectedAlongIds.Contains(partId)) _selectedAlongIds.Add(partId);
+        else if (!on) _selectedAlongIds.Remove(partId);
+
+        NavigateWithState(_viewModel!.ActivePart.Name, _selectedAlongIds);
+        await Task.CompletedTask;
+    }
+
+    private void NavigateWithState(string partName, IEnumerable<int> alongIds)
+    {
+        var basePath = IsSession ? $"session/{SessionId}" : $"tune/{Slug}";
+        var query = new List<string> { "part=" + Uri.EscapeDataString(partName) };
+        var alongNames = _viewModel!.Parts
+            .Where(p => alongIds.Contains(p.Id))
+            .Select(p => p.Name)
+            .ToList();
+        if (alongNames.Count > 0)
+            query.Add("along=" + Uri.EscapeDataString(string.Join(",", alongNames)));
+        Nav.NavigateTo($"{basePath}?{string.Join("&", query)}");
+    }
+
+    private void AddPartToSession()
+    {
+        if (_sessionArrangement is null) return;
+        Sessions.LoadArrangementIntoComposer(_sessionArrangement);
+        Nav.NavigateTo("open");
+    }
+
+    private async Task PrintLocalAsync()
+    {
+        if (_viewModel is null) return;
+        _printing = true;
+        try
+        {
+            var mei = _showingScore && _activeLocalScore is not null
+                ? _activeLocalScore.Mei
+                : _viewModel.ActivePart.LocalPart?.Mei ?? "";
+            if (string.IsNullOrWhiteSpace(mei)) return;
+            var pages = await Engraver.RenderPrintPagesAsync(mei, _viewModel.Title, _showingScore);
+            await Prefs.PrintSvgPagesAsync(pages, Letters.KeyLine + "  birl = birl mark");
+        }
+        finally
+        {
+            _printing = false;
+        }
+    }
+
+    private Task DownloadActiveBwwAsync()
+    {
+        var part = _viewModel?.ActivePart.LocalPart;
+        if (part is null) return Task.CompletedTask;
+        var name = $"{Slugify(part.Title)}-{Slugify(part.Name)}.bww";
+        return Prefs.DownloadTextFileAsync(name, part.BwwText, "text/plain;charset=utf-8");
+    }
+
+    private Task DownloadSessionBwwmAsync()
+    {
+        if (_sessionArrangement is null) return Task.CompletedTask;
+        var xml = _sessionArrangement.BuildBwwmXml();
+        var name = $"{Slugify(_sessionArrangement.Title)}.bwwm";
+        return Prefs.DownloadTextFileAsync(name, xml, "application/xml;charset=utf-8");
+    }
+
+    private static string Slugify(string text)
+    {
+        var chars = text.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray();
+        var s = string.Join('-', new string(chars).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        return string.IsNullOrEmpty(s) ? "tune" : s;
+    }
+
+    private void HandlePrefsChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Prefs.OnChanged -= HandlePrefsChanged;
+}

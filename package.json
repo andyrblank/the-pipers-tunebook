@@ -1,0 +1,13 @@
+{
+  "name": "the-pipers-tunebook",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build:client": "tsc -p tsconfig.client.json",
+    "test": "npm run build:client && node --test tests/js/*.test.mts"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

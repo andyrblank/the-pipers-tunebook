@@ -1,0 +1,265 @@
+@using System.Text.Json
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (Sources.Count > 0)
+{
+    <section class="m-tunedock" aria-label="Tune player" data-tune-player @ref="_dockEl">
+        <div class="folio-tartan-hairline" aria-hidden="true"></div>
+        <div class="m-tunedock__inner">
+            <div class="m-mini__row">
+                <button class="m-play" type="button" aria-label="Play">
+                    <svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"></path></svg>
+                </button>
+                <div class="m-mini__text">
+                    <div class="m-mini__title">@Title</div>
+                    <div class="m-mini__time" data-tune-status aria-live="polite" role="status">Ready</div>
+                </div>
+                <button class="m-btn m-btn--secondary m-tunedock__follow" type="button" data-tune-follow hidden>Follow the music</button>
+
+                <div class="m-tunedock__panel" id="tune-more-panel" data-tune-panel data-open="false" role="group" aria-label="Player settings">
+                    <div class="m-sheetpop__grip" aria-hidden="true"></div>
+                    <div class="m-settings__head m-settings__head--sheet">
+                        <h2 class="m-panel__title">Player settings</h2>
+                        <button class="m-btn m-btn--subtle" type="button" data-tune-close>Done</button>
+                    </div>
+
+                    <div class="m-settings__group m-settings__group--tempo">
+                        <div class="m-label">Tempo &amp; loop</div>
+                        <div class="m-tunedock__tools">
+                            <div class="m-tunedock__field m-tunedock__field--tempo">
+                                <label for="tune-bpm">Tempo (BPM)</label>
+                                <input id="tune-bpm" type="number" min="20" max="300" step="1" value="@BaseBpm" inputmode="numeric" data-tune-bpm />
+                                <input type="range" aria-label="Tempo slider (BPM)" min="40" max="160" step="1" value="@Math.Clamp(BaseBpm, 40, 160)" data-tune-tempo />
+                            </div>
+                            <label class="m-tunedock__check" for="tune-drones">
+                                <input id="tune-drones" type="checkbox" checked data-tune-drones /> Drones
+                            </label>
+                            <div class="m-tunedock__tools" data-tune-loop hidden>
+                                <div class="m-tunedock__field">
+                                    <label for="tune-loop-from">Loop from</label>
+                                    <select id="tune-loop-from" data-tune-loop-from></select>
+                                </div>
+                                <div class="m-tunedock__field">
+                                    <label for="tune-loop-to">to</label>
+                                    <select id="tune-loop-to" data-tune-loop-to></select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="m-settings__more">
+                        <div class="m-settings__head m-settings__head--pop">
+                            <h2 class="m-panel__title">Player settings</h2>
+                            <button class="m-btn m-btn--subtle" type="button" data-tune-close>Close</button>
+                        </div>
+
+                        <div class="m-settings__body">
+                            @if (PlayAlongParts.Count > 0)
+                            {
+                                <div class="m-settings__group">
+                                    <div class="m-label">Part mix (volume)</div>
+                                    <div class="m-tunedock__volumes" data-tune-volumes>
+                                        <div class="m-tunedock__field" data-tune-volume-field>
+                                            <label for="vol-@PartId">
+                                                <span class="m-tunedock__swatch kt-part-@((PartOrder % 4) + 1)" aria-hidden="true"></span>
+                                                @PartName
+                                            </label>
+                                            <input id="vol-@PartId" type="range" min="0" max="100" value="100" data-tune-volume="@PartId" />
+                                        </div>
+                                        @foreach (var p in PlayAlongParts)
+                                        {
+                                            <div class="m-tunedock__field" data-tune-volume-field>
+                                                <label for="vol-@p.Id">
+                                                    <span class="m-tunedock__swatch kt-part-@((p.Order % 4) + 1)" aria-hidden="true"></span>
+                                                    @p.Name
+                                                </label>
+                                                <input id="vol-@p.Id" type="range" min="0" max="100" value="100" data-tune-volume="@p.Id" />
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="m-settings__group">
+                                <div class="m-label">Count-in &amp; lead-in</div>
+                                <div class="m-tunedock__pair">
+                                    <div class="m-tunedock__field">
+                                        <label for="tune-lead-wait">Wait (sec)</label>
+                                        <select id="tune-lead-wait" data-tune-lead-wait>
+                                            <option value="0">0 s</option>
+                                            <option value="3">3 s</option>
+                                            <option value="5">5 s</option>
+                                            <option value="10">10 s</option>
+                                        </select>
+                                    </div>
+                                    <div class="m-tunedock__field">
+                                        <label for="tune-lead-bars">Count-in</label>
+                                        <select id="tune-lead-bars" data-tune-lead-bars>
+                                            <option value="0">Off</option>
+                                            <option value="1">1 bar</option>
+                                            <option value="2">2 bars</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <label class="m-tunedock__check" for="tune-lead-clicks">
+                                    <input id="tune-lead-clicks" type="checkbox" checked data-tune-lead-clicks /> Count-in clicks
+                                </label>
+                            </div>
+
+                            <div class="m-settings__group m-settings__group--sheet">
+                                <div class="m-label">Sheet</div>
+                                @if (CanHideLetters)
+                                {
+                                    <label class="m-tunedock__check" for="tune-hide-letters">
+                                        <input id="tune-hide-letters" type="checkbox" checked="@(!ShowLetters)" @onchange="OnHideLettersChanged" /> Hide note letters
+                                    </label>
+                                }
+                                <label class="m-tunedock__check m-dim-toggle" for="tune-dim-paper-dock">
+                                    <input id="tune-dim-paper-dock" type="checkbox" checked="@DimPaper" @onchange="OnDimPaperChanged" /> Dim paper
+                                </label>
+                            </div>
+
+                            <div class="m-settings__group m-settings__group--screen">
+                                <div class="m-label">Screen</div>
+                                <label class="m-tunedock__check" data-keep-awake hidden for="tune-keep-awake">
+                                    <input id="tune-keep-awake" type="checkbox" data-keep-awake-input /> Keep screen on
+                                </label>
+                            </div>
+
+                            <p class="m-hint">
+                                Chanter notes use recorded bagpipe samples by
+                                <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/" target="_blank" rel="noopener noreferrer">IowaSpaceWizard (CC0)</a>;
+                                drones are synthesized in Web Audio.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="m-scrim" data-tune-scrim></div>
+
+                <button class="m-btn m-btn--secondary m-tunedock__chip" type="button" data-tune-chip aria-expanded="false" aria-controls="tune-more-panel">
+                    @BaseBpm BPM
+                </button>
+                <button class="m-btn m-btn--secondary m-tunedock__fullscreen" type="button" data-tune-fullscreen hidden aria-label="Full screen" aria-pressed="false">
+                    <svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5v2H6v3H4zm14-3h-3V4h5v5h-2V6zM6 15v3h3v2H4v-5h2zm12 3v-3h2v5h-5v-2h3z"/></svg>
+                    <svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4V7h3V4h2zm6 0h2v3h3v2h-5V4zM4 15h5v5H7v-3H4v-2zm11 5v-5h5v2h-3v3h-2z"/></svg>
+                </button>
+                <button class="m-btn m-btn--secondary m-tunedock__gear" type="button" data-tune-more aria-label="Player settings" aria-expanded="false" aria-controls="tune-more-panel">
+                    <svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.9 7.9 0 0 0 .05-.94 7.9 7.9 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.4 7.4 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.54-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.72 8.48a.5.5 0 0 0 .12.64l2.03 1.58a7.9 7.9 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.4 1.04.71 1.62.94l.36 2.54c.05.24.26.42.49.42h3.8c.24 0 .45-.18.49-.42l.36-2.54c.58-.23 1.12-.54 1.62-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+                    <span class="m-tunedock__gear-label">Settings</span>
+                </button>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    public sealed record DockSource(
+        int Id,
+        string Title,
+        int Tempo,
+        string Meter,
+        int PartOrder,
+        bool Score,
+        string? TimelineUrl,
+        TimelineResult? TimelineData);
+
+    public sealed record DockAlongPart(int Id, string Name, int Order, IReadOnlyList<DockSource> Sources);
+
+    private static readonly IReadOnlyDictionary<string, string> SampleUrls = new Dictionary<string, string>
+    {
+        ["LG"] = "audio/bagpipe/Low-G.mp3",
+        ["LA"] = "audio/bagpipe/Low-A.mp3",
+        ["B"] = "audio/bagpipe/B.mp3",
+        ["C"] = "audio/bagpipe/C.mp3",
+        ["D"] = "audio/bagpipe/D.mp3",
+        ["E"] = "audio/bagpipe/E.mp3",
+        ["F"] = "audio/bagpipe/F.mp3",
+        ["HG"] = "audio/bagpipe/High-G.mp3",
+        ["HA"] = "audio/bagpipe/High-A.mp3",
+    };
+
+    [Parameter] public string Slug { get; set; } = "";
+    [Parameter] public int PartId { get; set; }
+    [Parameter] public string PartName { get; set; } = "Melody";
+    [Parameter] public int PartOrder { get; set; }
+    [Parameter] public string Title { get; set; } = "Play";
+    [Parameter] public IReadOnlyList<DockSource> Sources { get; set; } = [];
+    [Parameter] public IReadOnlyList<DockAlongPart> PlayAlongParts { get; set; } = [];
+    [Parameter] public IReadOnlyList<int> SelectedAlongIds { get; set; } = [];
+    [Parameter] public bool CanHideLetters { get; set; } = true;
+    [Parameter] public bool ShowLetters { get; set; } = true;
+    [Parameter] public EventCallback<bool> ShowLettersChanged { get; set; }
+    [Parameter] public bool DimPaper { get; set; }
+    [Parameter] public EventCallback<bool> DimPaperChanged { get; set; }
+
+    private ElementReference _dockEl;
+    private IJSObjectReference? _playerModule;
+    private bool _mounted;
+
+    private int BaseBpm => Sources.Count > 0 ? Sources[0].Tempo : 80;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Sources.Count == 0) return;
+        _playerModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/player/tune-player.js");
+        var config = new DockPlayerConfigDto
+        {
+            Slug = Slug,
+            PartId = PartId,
+            PartOrder = PartOrder,
+            Sources = Sources.Select(ToSourceDto).ToList(),
+            PlayAlong = PlayAlongParts.Select(p => new DockAlongPartDto
+            {
+                Id = p.Id,
+                Name = p.Name,
+                Order = p.Order,
+                Sources = p.Sources.Select(ToSourceDto).ToList(),
+            }).ToList(),
+            AlongIds = [.. SelectedAlongIds],
+            SampleUrls = new Dictionary<string, string>(SampleUrls),
+        };
+        var configJson = JsonSerializer.Serialize(config, AppJsonContext.Default.DockPlayerConfigDto);
+        if (!_mounted)
+        {
+            _mounted = true;
+            await _playerModule.InvokeVoidAsync("mountPlayer", _dockEl, configJson);
+        }
+        else
+        {
+            await _playerModule.InvokeVoidAsync("updatePlayerConfig", _dockEl, configJson);
+        }
+    }
+
+    private static DockSourceDto ToSourceDto(DockSource s) => new()
+    {
+        Id = s.Id,
+        Title = s.Title,
+        Tempo = s.Tempo,
+        Meter = s.Meter,
+        PartOrder = s.PartOrder,
+        Score = s.Score,
+        TimelineUrl = s.TimelineUrl,
+        TimelineData = DockTimelineDto.From(s.TimelineData),
+    };
+
+    private Task OnHideLettersChanged(ChangeEventArgs e) =>
+        ShowLettersChanged.InvokeAsync(!(bool)(e.Value ?? false));
+
+    private Task OnDimPaperChanged(ChangeEventArgs e) =>
+        DimPaperChanged.InvokeAsync((bool)(e.Value ?? false));
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_playerModule is not null)
+        {
+            try
+            {
+                if (_mounted) await _playerModule.InvokeVoidAsync("disposePlayer", _dockEl);
+                await _playerModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+        }
+    }
+}

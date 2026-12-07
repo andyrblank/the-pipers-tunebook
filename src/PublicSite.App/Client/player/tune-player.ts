@@ -1,0 +1,939 @@
+// Enhanced multi-voice bagpipe tune player for Blazor WASM SPA.
+// Ported from Website's TunePlayer with SPA live voice-switching and inline timeline support.
+
+import {
+  LOW_A_HZ,
+  buildVoiceSchedule,
+  VoiceMismatchError,
+  barsOf,
+  hasBars,
+  type ScheduledEvent,
+  type TimelineData,
+  type TimelineSource,
+} from './tune-schedule.js';
+import { loadBagpipeSamplesOrNull, sampleForFrequency, sampleNotesForSchedule, samplesWithin } from './bagpipe-samples.js';
+import { AudioUnlock, ensureRunning } from './audio-session.js';
+import { FollowState, followView, isScrollKey, scrollDelta } from './follow.js';
+import { playheadRect, transformBox } from './playhead.js';
+import { LeadInCountdown, loadLeadIn, saveLeadIn, type LeadInSettings } from './lead-in.js';
+import { gainOf, loadPlayAlong, savePlayAlong, volumeOf } from './play-along.js';
+import { bindKeepAwake, unbindKeepAwake } from './keep-awake.js';
+import { bindFullscreenButton } from './fullscreen.js';
+
+const EDGE = 16;
+const CONTROL = 'button, input, select, textarea, a[href], summary, [role="slider"], [contenteditable]';
+
+export const PLAYING_CLASS = 'kt-note-playing';
+export const PLAYHEAD_CLASS = 'kt-playhead';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PLAY_PATH = 'M7 4l13 8-13 8z';
+const STOP_PATH = 'M6 6h12v12H6z';
+const LOOP_REPEATS = 40;
+const LEAD_IN = 0.15;
+const BEAT_FLASH_MS = 160;
+const CLICK_HZ = { accent: 1760, beat: 1175 };
+const SAMPLE_WAIT_MS = 4000;
+
+export interface PlayerSourceConfig {
+  id: number;
+  title: string;
+  tempo: number;
+  meter?: string;
+  partOrder?: number;
+  score?: boolean;
+  timelineUrl?: string | null;
+  timelineData?: TimelineData | null;
+}
+
+export interface AlongPartConfig {
+  id: number;
+  name: string;
+  order: number;
+  sources: PlayerSourceConfig[];
+}
+
+export interface PlayerMountConfig {
+  slug: string;
+  partId: number;
+  partOrder: number;
+  sources: PlayerSourceConfig[];
+  playAlong: AlongPartConfig[];
+  alongIds: number[];
+  sampleUrls: Record<string, string>;
+}
+
+interface PlaybackRun {
+  schedule: ReturnType<typeof buildVoiceSchedule>;
+  shown: ScheduledEvent[];
+  activeEvents: (ScheduledEvent | null)[];
+  t0: number;
+  end: number;
+  playStart: number;
+  index: number;
+  oscillators: OscillatorNode[];
+  sampleVoices: AudioBufferSourceNode[];
+  voiceNodes: GainNode[];
+  droneGain: GainNode;
+  out: GainNode;
+  clickBus: GainNode;
+  clickVoices: OscillatorNode[];
+  raf: number;
+  leading: boolean;
+  countdown: LeadInCountdown | null;
+}
+
+const instances = new WeakMap<HTMLElement, TunePlayerController>();
+const activePlayers = new Set<TunePlayerController>();
+
+function safeStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
+
+function resolveUrl(path: string): string {
+  if (typeof document !== 'undefined' && document.baseURI) {
+    return new URL(path, document.baseURI).href;
+  }
+  return path;
+}
+
+class TunePlayerController {
+  root: HTMLElement;
+  id: string;
+  listeners: AbortController;
+  unbindFullscreen: () => void = () => {};
+  slug = '';
+  partId = 0;
+  partOrder = 0;
+  sources: PlayerSourceConfig[] = [];
+  playAlong: AlongPartConfig[] = [];
+  alongIds: number[] = [];
+  sampleUrls: Record<string, string> = {};
+  voiceGains: number[] = [1];
+  volumes: Record<string, number> = {};
+  timelines: TimelineSource[] | null = null;
+  alongTimelines = new Map<number, TimelineSource[]>();
+  loading: Promise<TimelineSource[]> | null = null;
+  sampleBuffers: Awaited<ReturnType<typeof loadBagpipeSamplesOrNull>> = null;
+  sampleLoading: ReturnType<typeof loadBagpipeSamplesOrNull> | null = null;
+  cancelSamplePrefetch: (() => void) | null = null;
+  ctx: AudioContext | null = null;
+  audioUnlock = new AudioUnlock();
+  pendingStart: symbol | null = null;
+  run: PlaybackRun | null = null;
+  highlighted: { el: SVGGraphicsElement; partClass?: string }[] = [];
+  beatTimer = 0;
+  baseBpm = 80;
+  bpm = 80;
+
+  button: HTMLButtonElement;
+  status: HTMLElement | null;
+  tempo: HTMLInputElement;
+  bpmInput: HTMLInputElement;
+  drones: HTMLInputElement;
+  loopBox: HTMLElement | null;
+  loopFrom: HTMLSelectElement | null;
+  loopTo: HTMLSelectElement | null;
+  followButton: HTMLButtonElement | null;
+  leadWait: HTMLSelectElement | null;
+  leadBars: HTMLSelectElement | null;
+  leadClicks: HTMLInputElement | null;
+  volumeBox: HTMLElement | null;
+  moreButton: HTMLButtonElement | null;
+  chip: HTMLButtonElement | null;
+  panel: HTMLElement | null;
+  opener: HTMLElement | null = null;
+  follow = new FollowState();
+
+  inPlayer: (event: Event) => boolean;
+  onWheel: (event: WheelEvent) => void;
+  onTouchStart: (event: TouchEvent) => void;
+  onTouchMove: (event: TouchEvent) => void;
+  onTouchEnd: (event: TouchEvent) => void;
+  onKey: (event: KeyboardEvent) => void;
+  onScroll: () => void;
+
+  constructor(root: HTMLElement, config: PlayerMountConfig) {
+    this.root = root;
+    this.id = 'tune-player-' + Math.random().toString(36).slice(2);
+    this.listeners = new AbortController();
+    const listen = <K extends keyof DocumentEventMap>(
+      target: EventTarget | null,
+      type: K,
+      handler: (event: DocumentEventMap[K]) => void,
+    ) => target?.addEventListener(type, handler as EventListener, { signal: this.listeners.signal });
+
+    this.button = root.querySelector<HTMLButtonElement>('.m-play')!;
+    this.status = root.querySelector('[data-tune-status]');
+    this.tempo = root.querySelector<HTMLInputElement>('[data-tune-tempo]')!;
+    this.bpmInput = root.querySelector<HTMLInputElement>('[data-tune-bpm]')!;
+    this.drones = root.querySelector<HTMLInputElement>('[data-tune-drones]')!;
+    this.loopBox = root.querySelector('[data-tune-loop]');
+    this.loopFrom = root.querySelector<HTMLSelectElement>('[data-tune-loop-from]');
+    this.loopTo = root.querySelector<HTMLSelectElement>('[data-tune-loop-to]');
+    this.followButton = root.querySelector<HTMLButtonElement>('[data-tune-follow]');
+    this.leadWait = root.querySelector<HTMLSelectElement>('[data-tune-lead-wait]');
+    this.leadBars = root.querySelector<HTMLSelectElement>('[data-tune-lead-bars]');
+    this.leadClicks = root.querySelector<HTMLInputElement>('[data-tune-lead-clicks]');
+    this.volumeBox = root.querySelector('[data-tune-volumes]');
+    this.moreButton = root.querySelector<HTMLButtonElement>('[data-tune-more]');
+    this.chip = root.querySelector<HTMLButtonElement>('[data-tune-chip]');
+    this.panel = root.querySelector('[data-tune-panel]');
+    this.opener = this.moreButton;
+
+    this.inPlayer = (event) => event.target instanceof Node && this.root.contains(event.target);
+    this.onWheel = (event) => { if (!this.inPlayer(event)) this.userScrolled(); };
+    const points = (event: TouchEvent) => [...event.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
+    this.onTouchStart = (event) => this.follow.touchStart(points(event), this.inPlayer(event));
+    this.onTouchMove = (event) => { if (this.follow.touchMove(points(event))) this.updateFollowButton(); };
+    this.onTouchEnd = (event) => this.follow.touchEnd(event.touches.length);
+    this.onKey = (event) => {
+      if (this.inPlayer(event)) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (isScrollKey(event.key, !!target?.closest(CONTROL))) this.userScrolled();
+    };
+    this.onScroll = () => { if (this.follow.scrolled(window.scrollY)) this.updateFollowButton(); };
+
+    this.applyLeadSettings(loadLeadIn(safeStorage()));
+    const saveLead = () => saveLeadIn(safeStorage(), this.leadSettings());
+    for (const control of [this.leadWait, this.leadBars, this.leadClicks]) listen(control, 'change', saveLead);
+
+    listen(this.followButton, 'click', () => (this.follow.on ? this.followOff() : this.followAgain()));
+    listen(this.moreButton, 'click', () => this.togglePanel(undefined, this.moreButton));
+    listen(this.chip, 'click', () => this.togglePanel(undefined, this.chip));
+    listen(document, 'keydown', (event) => {
+      if (event.key === 'Escape' && this.isPanelOpen()) { this.togglePanel(false); this.opener?.focus(); }
+    });
+    listen(document, 'click', (event) => {
+      if (!this.isPanelOpen() || !(event.target instanceof Element)) return;
+      const target = event.target;
+      if (target.closest('[data-tune-close]')) { this.togglePanel(false); this.opener?.focus(); return; }
+      if (this.panel?.contains(target) || this.moreButton?.contains(target) || this.chip?.contains(target)) return;
+      this.togglePanel(false);
+      if (!target.closest(CONTROL)) this.opener?.focus();
+    });
+
+    listen(this.button, 'click', () => {
+      if (this.pendingStart || this.run) this.stop('Stopped');
+      else this.start();
+    });
+    listen(this.tempo, 'input', () => {
+      this.bpmInput.value = this.tempo.value;
+      this.setBpm(this.tempo.valueAsNumber);
+    });
+    listen(this.bpmInput, 'input', () => {
+      const bpm = this.bpmInput.valueAsNumber;
+      if (Number.isSafeInteger(bpm) && bpm > 0) this.setBpm(bpm);
+    });
+    listen(this.bpmInput, 'blur', () => { this.bpmInput.value = String(this.bpm); });
+    listen(this.drones, 'change', () => this.applyDrones());
+    listen(this.loopFrom, 'change', () => this.loopChanged());
+    listen(this.loopTo, 'change', () => this.loopChanged());
+
+    document.addEventListener('kt:audio-start', (event) => {
+      if (this.gone()) this.dispose();
+      else if ((event as CustomEvent<{ source?: string }>).detail?.source !== this.id && (this.pendingStart || this.run)) {
+        this.stop('Stopped');
+      }
+    }, { signal: this.listeners.signal });
+
+    const keepBox = root.querySelector<HTMLInputElement>('[data-keep-awake-input]');
+    const keepLabel = root.querySelector<HTMLElement>('[data-keep-awake]');
+    bindKeepAwake(keepBox, keepLabel);
+    this.unbindFullscreen = bindFullscreenButton(root.querySelector<HTMLButtonElement>('[data-tune-fullscreen]'));
+
+    activePlayers.add(this);
+    this.applyConfig(config, true);
+    this.scheduleSamplePrefetch();
+  }
+
+  applyConfig(config: PlayerMountConfig, initial = false): void {
+    const slugChanged = this.slug !== config.slug;
+    const partChanged = this.partId !== config.partId;
+    const alongChanged = this.alongIds.length !== config.alongIds.length ||
+      this.alongIds.some((id, idx) => id !== config.alongIds[idx]);
+    const sourcesChanged = slugChanged || partChanged ||
+      JSON.stringify(this.sources.map((s) => [s.id, s.score, s.timelineUrl])) !==
+      JSON.stringify(config.sources.map((s) => [s.id, s.score, s.timelineUrl]));
+
+    if (!initial && (sourcesChanged || alongChanged) && (this.pendingStart || this.run)) {
+      this.stop('Stopped');
+    }
+
+    this.slug = config.slug;
+    this.partId = config.partId;
+    this.partOrder = config.partOrder;
+    this.sources = config.sources;
+    this.playAlong = config.playAlong;
+    this.alongIds = [...config.alongIds];
+    this.sampleUrls = Object.fromEntries(Object.entries(config.sampleUrls ?? {}).map(([k, v]) => [k, resolveUrl(v)]));
+
+    if (slugChanged || initial) {
+      this.baseBpm = this.sources[0]?.tempo ?? 80;
+      this.bpm = this.baseBpm;
+      this.bpmInput.value = this.tempo.value = String(this.bpm);
+      this.updateChip();
+      this.restorePlayAlong();
+    } else {
+      this.refreshPlayAlong();
+    }
+
+    if (sourcesChanged || initial) {
+      this.timelines = null;
+      this.loading = null;
+      this.alongTimelines.clear();
+      this.setButton(false);
+      this.setStatus('Ready');
+      this.load().then(() => { if (!this.gone()) this.setupLoop(); }).catch(() => {});
+    }
+  }
+
+  leadSettings(): LeadInSettings {
+    return {
+      v: 1,
+      wait: Number(this.leadWait?.value ?? 0),
+      bars: Number(this.leadBars?.value ?? 0),
+      clicks: this.leadClicks ? this.leadClicks.checked : true,
+    };
+  }
+
+  applyLeadSettings(settings: LeadInSettings): void {
+    if (this.leadWait) this.leadWait.value = String(settings.wait);
+    if (this.leadBars) this.leadBars.value = String(settings.bars);
+    if (this.leadClicks) this.leadClicks.checked = settings.clicks;
+  }
+
+  pulse(accent: boolean): void {
+    this.button.dataset.accent = accent ? 'true' : 'false';
+    this.button.classList.add('kt-beat');
+    window.clearTimeout(this.beatTimer);
+    this.beatTimer = window.setTimeout(() => this.button.classList.remove('kt-beat'), BEAT_FLASH_MS);
+  }
+
+  endLeadIn(): void {
+    window.clearTimeout(this.beatTimer);
+    this.button.classList.remove('kt-beat');
+    this.root.removeAttribute('data-leading');
+  }
+
+  setBpm(bpm: number): void {
+    this.tempo.value = String(bpm);
+    if (this.bpm === bpm) return;
+    this.bpm = bpm;
+    this.updateChip();
+    if (this.run) this.stop('Stopped. Press play to hear the new tempo');
+  }
+
+  scheduleSamplePrefetch(): void {
+    const prefetch = () => {
+      this.cancelSamplePrefetch = null;
+      if (this.gone() || this.sampleBuffers || this.sampleLoading) return;
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        this.ctx ||= new AudioCtx();
+        this.loadSamples(this.ctx);
+      } catch {
+        this.sampleLoading = null;
+      }
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(prefetch, { timeout: 1500 });
+      this.cancelSamplePrefetch = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(prefetch, 500);
+      this.cancelSamplePrefetch = () => window.clearTimeout(id);
+    }
+  }
+
+  loadSamples(ctx: AudioContext) {
+    this.sampleLoading ??= loadBagpipeSamplesOrNull(ctx, fetch, this.sampleUrls).then((buffers) => {
+      if (this.ctx === ctx) this.sampleBuffers = buffers;
+      this.sampleLoading = null;
+      return buffers;
+    });
+    return this.sampleLoading;
+  }
+
+  unlockAudio(): void {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx ||= new AudioCtx();
+    } catch { /* start() retries */ }
+    this.audioUnlock.tap(this.ctx);
+  }
+
+  gone(): boolean {
+    return this.listeners.signal.aborted || !this.root.isConnected || !this.root.hasAttribute('data-tune-player');
+  }
+
+  dispose(): void {
+    this.listeners.abort();
+    this.unbindFullscreen();
+    unbindKeepAwake();
+    activePlayers.delete(this);
+    instances.delete(this.root);
+    this.stop();
+    this.closeContext();
+  }
+
+  closeContext(): void {
+    const ctx = this.ctx;
+    this.ctx = null;
+    if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
+  }
+
+  setStatus(text: string): void {
+    if (this.status) this.status.textContent = text;
+  }
+
+  isPanelOpen(): boolean {
+    return this.panel?.dataset.open === 'true';
+  }
+
+  togglePanel(open = !this.isPanelOpen(), opener: HTMLElement | null = null): void {
+    if (!this.panel) return;
+    if (opener) this.opener = opener;
+    this.panel.dataset.open = open ? 'true' : 'false';
+    for (const btn of [this.moreButton, this.chip]) {
+      btn?.setAttribute('aria-expanded', String(open && btn === this.opener));
+    }
+  }
+
+  updateChip(): void {
+    if (!this.chip) return;
+    this.chip.textContent = `${this.bpm} BPM`;
+    this.chip.setAttribute('aria-label', `Tempo ${this.bpm} BPM. Open player settings`);
+  }
+
+  updateFollowButton(): void {
+    const view = followView(this.follow.on, !!this.run);
+    if (this.followButton) {
+      this.followButton.hidden = view.hidden;
+      this.followButton.textContent = view.label;
+      this.followButton.setAttribute('aria-pressed', String(view.pressed));
+      this.followButton.classList.toggle('m-btn--primary', view.primary);
+      this.followButton.classList.toggle('m-btn--secondary', !view.primary);
+    }
+    if (this.run && !this.run.leading) this.setStatus(view.status);
+  }
+
+  listenForUser(on: boolean): void {
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    const passive = { passive: true, capture: true };
+    window[method]('touchstart', this.onTouchStart as EventListener, passive);
+    window[method]('touchmove', this.onTouchMove as EventListener, passive);
+    window[method]('touchend', this.onTouchEnd as EventListener, passive);
+    window[method]('touchcancel', this.onTouchEnd as EventListener, passive);
+    window[method]('wheel', this.onWheel as EventListener, passive);
+    window[method]('keydown', this.onKey as EventListener, true);
+    window[method]('scroll', this.onScroll as EventListener, { passive: true });
+  }
+
+  userScrolled(): void {
+    if (this.run && this.follow.userInput()) this.updateFollowButton();
+  }
+
+  followOff(): void {
+    this.follow.toggle();
+    this.updateFollowButton();
+  }
+
+  followAgain(): void {
+    this.follow.enable();
+    this.updateFollowButton();
+    const note = this.highlighted.find(({ el }) => el.getClientRects().length > 0)?.el;
+    if (note) this.keepInView(note.closest('g.system') || note);
+  }
+
+  setButton(canStop: boolean): void {
+    this.button.setAttribute('aria-label', canStop ? 'Stop' : 'Play');
+    const path = this.button.querySelector('path');
+    if (path) path.setAttribute('d', canStop ? STOP_PATH : PLAY_PATH);
+  }
+
+  restorePlayAlong(): void {
+    const stored = this.slug ? loadPlayAlong(safeStorage(), this.slug) : { part: null, volumes: {} };
+    this.volumes = { ...stored.volumes };
+    this.refreshPlayAlong(stored);
+  }
+
+  savePlayAlongSettings(): void {
+    if (this.slug) {
+      savePlayAlong(safeStorage(), this.slug, {
+        part: this.alongIds.length === 1 ? this.alongIds[0] : null,
+        volumes: this.volumes,
+      });
+    }
+  }
+
+  refreshPlayAlong(stored = this.slug ? loadPlayAlong(safeStorage(), this.slug) : { part: null, volumes: {} }): void {
+    const inputs = [...this.root.querySelectorAll<HTMLInputElement>('[data-tune-volume]')];
+    if (this.volumeBox) this.volumeBox.hidden = this.alongIds.length === 0;
+    const selected = new Set([this.partId, ...this.alongIds]);
+    const byId = new Map<number, HTMLInputElement>();
+    for (const input of inputs) {
+      const id = Number(input.dataset.tuneVolume);
+      byId.set(id, input);
+      const val = this.volumes[id] ?? volumeOf(stored, id);
+      this.volumes[id] = val;
+      input.value = String(val);
+      const field = input.closest<HTMLElement>('[data-tune-volume-field]');
+      if (field) field.hidden = !selected.has(id);
+      input.oninput = () => {
+        this.volumes[id] = Number(input.value);
+        const voice = [this.partId, ...this.alongIds].indexOf(id);
+        if (voice >= 0) this.setVoiceGain(voice, gainOf(this.volumes[id]));
+        this.savePlayAlongSettings();
+      };
+    }
+    const level = (id: number) => gainOf(Number(byId.get(id)?.value ?? this.volumes[id] ?? 100));
+    this.voiceGains = [this.partId, ...this.alongIds].map(level);
+  }
+
+  setVoiceGain(voice: number, level: number): void {
+    const value = Math.min(1, Math.max(0, Number(level)));
+    this.voiceGains[voice] = value;
+    const node = this.run?.voiceNodes?.[voice];
+    if (node && this.ctx) {
+      const now = this.ctx.currentTime;
+      node.gain.cancelScheduledValues(now);
+      if (value === 0) node.gain.setValueAtTime(0, now);
+      else node.gain.setTargetAtTime(value, now, 0.02);
+    }
+  }
+
+  private async resolveSourceTimeline(s: PlayerSourceConfig): Promise<TimelineSource> {
+    if (s.timelineData) {
+      return {
+        sourceId: s.id,
+        tempo: s.tempo,
+        meter: s.meter,
+        partOrder: s.partOrder,
+        score: s.score,
+        timeline: s.timelineData,
+      };
+    }
+    const response = await fetch(resolveUrl(s.timelineUrl!));
+    if (!response.ok) throw new Error(`timeline ${response.status}`);
+    return {
+      sourceId: s.id,
+      tempo: s.tempo,
+      meter: s.meter,
+      partOrder: s.partOrder,
+      score: s.score,
+      timeline: await response.json(),
+    };
+  }
+
+  async loadAlong(partId: number): Promise<TimelineSource[]> {
+    if (!this.alongTimelines.has(partId)) {
+      const part = this.playAlong.find((p) => p.id === partId);
+      if (!part) throw new Error(`part ${partId} not found`);
+      const list = await Promise.all(part.sources.map((s) => this.resolveSourceTimeline(s)));
+      this.alongTimelines.set(partId, list);
+    }
+    return this.alongTimelines.get(partId)!;
+  }
+
+  async load(): Promise<TimelineSource[]> {
+    if (this.timelines) return this.timelines;
+    if (!this.loading) {
+      this.loading = Promise.all(this.sources.map((s) => this.resolveSourceTimeline(s)))
+        .then((list) => { this.timelines = list; return list; })
+        .catch((error) => { this.loading = null; throw error; });
+    }
+    return this.loading;
+  }
+
+  setupLoop(): void {
+    if (!this.loopFrom || !this.loopTo || !this.loopBox) return;
+    if (this.timelines?.length !== 1 || !hasBars(this.timelines[0].timeline)) {
+      this.loopBox.hidden = true;
+      return;
+    }
+    const bars = barsOf(this.timelines[0].timeline);
+    this.loopFrom.replaceChildren(new Option('Off', ''), ...bars.map((b) => new Option(String(b), String(b))));
+    this.loopTo.replaceChildren(...bars.map((b) => new Option(String(b), String(b))));
+    this.loopTo.disabled = true;
+    this.loopBox.hidden = false;
+  }
+
+  loopChanged(): void {
+    if (!this.loopFrom || !this.loopTo) return;
+    const on = this.loopFrom.value !== '';
+    this.loopTo.disabled = !on;
+    if (on && Number(this.loopTo.value) < Number(this.loopFrom.value)) this.loopTo.value = this.loopFrom.value;
+    if (on && !this.loopTo.value) this.loopTo.value = this.loopFrom.value;
+    if (this.run) this.stop('Stopped. Press play to hear the loop');
+  }
+
+  currentLoop() {
+    if (!this.loopBox || this.loopBox.hidden || !this.loopFrom || this.loopFrom.value === '') return null;
+    return {
+      fromBar: Number(this.loopFrom.value),
+      toBar: Number(this.loopTo?.value || this.loopFrom.value),
+      repeat: LOOP_REPEATS,
+    };
+  }
+
+  applyDrones(): void {
+    if (!this.run || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.run.droneGain.gain.cancelScheduledValues(now);
+    this.run.droneGain.gain.setTargetAtTime(this.drones.checked ? 1 : 0, now, 0.05);
+  }
+
+  async start(): Promise<void> {
+    const request = Symbol();
+    this.pendingStart = request;
+    const isCurrent = () => this.pendingStart === request && !this.gone();
+    this.setButton(true);
+    this.setStatus('Loading');
+    this.unlockAudio();
+
+    let voices: Array<{ sources: TimelineSource[]; partOrder?: number }>;
+    try {
+      const sources = await this.load();
+      if (!isCurrent()) return;
+      const along = await Promise.all(this.alongIds.map((id) => this.loadAlong(id)));
+      if (!isCurrent()) return;
+      voices = [{ sources, partOrder: this.partOrder }, ...along.map((voice) => ({ sources: voice }))];
+    } catch {
+      if (isCurrent()) this.stop('Could not load the tune. Try again');
+      return;
+    }
+    if (!isCurrent()) return;
+
+    try {
+      const ctx = this.ctx;
+      const running = ctx && await ensureRunning(ctx);
+      if (!isCurrent()) return;
+      if (!running || !ctx) {
+        this.stop('Could not start the sound. Press play again');
+        return;
+      }
+      if (!this.sampleBuffers) await samplesWithin(this.loadSamples(ctx), SAMPLE_WAIT_MS);
+      if (!isCurrent()) return;
+
+      const schedule = buildVoiceSchedule(voices, {
+        tempoPercent: 100 * this.bpm / this.baseBpm,
+        loop: this.currentLoop(),
+        leadIn: this.leadSettings(),
+      });
+      this.playSchedule(ctx, schedule);
+      this.pendingStart = null;
+    } catch (error) {
+      if (error instanceof VoiceMismatchError) {
+        this.stop('These parts do not line up, so they cannot play together');
+      } else {
+        this.stop('Could not start the sound. Press play again');
+        this.closeContext();
+      }
+    }
+  }
+
+  playSchedule(ctx: AudioContext, schedule: PlaybackRun['schedule']): void {
+    const lead = schedule.lead;
+    const playStart = ctx.currentTime + LEAD_IN;
+    const t0 = playStart + lead.total;
+    const end = t0 + schedule.duration;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, ctx.currentTime);
+    out.gain.exponentialRampToValueAtTime(0.9, playStart + 0.2);
+    out.gain.setValueAtTime(0.9, end);
+    out.gain.exponentialRampToValueAtTime(0.0001, end + 0.25);
+    out.connect(ctx.destination);
+
+    const chanterTone = ctx.createBiquadFilter();
+    chanterTone.type = 'lowpass';
+    chanterTone.frequency.value = 3200;
+    chanterTone.Q.value = 0.7;
+    chanterTone.connect(out);
+
+    const sampleVoices: AudioBufferSourceNode[] = [];
+    const oscillators: OscillatorNode[] = [];
+    const voiceNodes: GainNode[] = [];
+    for (let v = 0; v < schedule.voices; v++) {
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.value = this.voiceGains[v] ?? 1;
+      voiceGain.connect(chanterTone);
+      voiceNodes.push(voiceGain);
+      const own = { events: schedule.events.filter((e) => e.voice === v), duration: schedule.duration };
+      const before = sampleVoices.length;
+      if (this.sampleBuffers) {
+        for (const step of sampleNotesForSchedule(own)) {
+          const selected = sampleForFrequency(step.hz);
+          const sample = selected && this.sampleBuffers[selected.note];
+          if (!sample) continue;
+          const at = t0 + step.at;
+          const until = at + step.duration;
+          const voice = ctx.createBufferSource();
+          voice.buffer = sample.buffer;
+          voice.playbackRate.setValueAtTime(selected.rate, at);
+          const gain = ctx.createGain();
+          const endAt = Math.max(at + 0.012, until);
+          gain.gain.setValueAtTime(0.0001, at);
+          const level = 0.16 * sample.gain;
+          gain.gain.linearRampToValueAtTime(level, Math.min(at + 0.008, endAt - 0.004));
+          gain.gain.setValueAtTime(level, Math.max(at + 0.008, endAt - 0.012));
+          gain.gain.linearRampToValueAtTime(0.0001, endAt);
+          voice.connect(gain).connect(voiceGain);
+          voice.start(at);
+          voice.stop(endAt + 0.002);
+          sampleVoices.push(voice);
+        }
+      }
+      if (sampleVoices.length === before) {
+        const chanter = ctx.createOscillator();
+        chanter.type = 'sawtooth';
+        const chanterGain = ctx.createGain();
+        chanterGain.gain.value = 0.22;
+        chanter.connect(chanterGain).connect(voiceGain);
+        chanter.frequency.setValueAtTime(LOW_A_HZ, ctx.currentTime);
+        for (const e of own.events) for (const step of e.steps) chanter.frequency.setValueAtTime(step.hz, t0 + step.at);
+        oscillators.push(chanter);
+      }
+    }
+
+    const droneGain = ctx.createGain();
+    droneGain.gain.value = this.drones.checked ? 1 : 0;
+    droneGain.connect(out);
+    for (const [hz, level] of [[LOW_A_HZ / 2, 0.07], [LOW_A_HZ / 2 * 1.002, 0.06], [LOW_A_HZ / 4, 0.08]]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = hz;
+      const g = ctx.createGain();
+      g.gain.value = level;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1400;
+      o.connect(lp).connect(g).connect(droneGain);
+      oscillators.push(o);
+    }
+    oscillators.forEach((o) => { o.start(ctx.currentTime); o.stop(end + 0.35); });
+
+    const clickBus = ctx.createGain();
+    clickBus.connect(ctx.destination);
+    const clickVoices: OscillatorNode[] = [];
+    for (const click of lead.clicks) {
+      const at = t0 + click.time;
+      const blip = ctx.createOscillator();
+      blip.type = 'square';
+      blip.frequency.value = click.accent ? CLICK_HZ.accent : CLICK_HZ.beat;
+      const g = ctx.createGain();
+      const level = click.accent ? 0.22 : 0.14;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.linearRampToValueAtTime(level, at + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+      blip.connect(g).connect(clickBus);
+      blip.start(at);
+      blip.stop(at + 0.06);
+      clickVoices.push(blip);
+    }
+
+    this.run = {
+      schedule,
+      shown: schedule.events,
+      activeEvents: Array(schedule.voices).fill(null),
+      t0,
+      end,
+      playStart,
+      index: -1,
+      oscillators,
+      sampleVoices,
+      voiceNodes,
+      droneGain,
+      out,
+      clickBus,
+      clickVoices,
+      raf: 0,
+      leading: lead.total > 0,
+      countdown: null,
+    };
+    if (lead.total > 0) {
+      this.root.setAttribute('data-leading', '');
+      this.run.countdown = new LeadInCountdown(lead, {
+        onStatus: (text) => this.setStatus(text),
+        onBeat: (beat) => this.pulse(beat.accent),
+        onDone: () => { if (this.run) this.run.leading = false; this.endLeadIn(); this.updateFollowButton(); },
+      });
+    }
+    this.follow.start();
+    this.listenForUser(true);
+    this.updateFollowButton();
+    this.setStatus('Playing');
+    this.run.countdown?.update(0);
+    document.dispatchEvent(new CustomEvent('kt:audio-start', { detail: { source: this.id, slug: this.slug } }));
+    this.tick();
+  }
+
+  tick(): void {
+    const run = this.run;
+    if (!run || !this.ctx) return;
+    if (this.gone()) { this.dispose(); return; }
+    const now = this.ctx.currentTime;
+    run.countdown?.update(Math.max(0, now - run.playStart));
+    if (now > run.end + 0.1) { this.stop('Finished'); return; }
+    const events = run.shown;
+    let k = run.index;
+    let changed = false;
+    while (k + 1 < events.length && run.t0 + events[k + 1].time <= now) {
+      k++;
+      run.activeEvents[events[k].voice] = events[k];
+      changed = true;
+    }
+    if (changed) {
+      run.index = k;
+      this.highlight(run.activeEvents.filter((e): e is ScheduledEvent => e !== null));
+    }
+    run.raf = requestAnimationFrame(() => this.tick());
+  }
+
+  highlight(events: ScheduledEvent[]): void {
+    this.clearHighlight();
+    let visible: Element | null = null;
+    for (const event of events) {
+      const partClass = `kt-part-${((event.partOrder ?? event.voice) % 4) + 1}`;
+      for (const id of event.elementIds) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        el.classList.add(PLAYING_CLASS, partClass);
+        this.highlighted.push({ el: el as unknown as SVGGraphicsElement, partClass });
+        if (!visible && el.getClientRects().length > 0) visible = el.closest('g.system') || el;
+      }
+    }
+    this.drawPlayheads();
+    if (visible && this.follow.on) this.keepInView(visible);
+  }
+
+  drawPlayheads(): void {
+    const staves = new Map<SVGGraphicsElement, Array<{ el: SVGGraphicsElement; partClass?: string }>>();
+    for (const item of this.highlighted) {
+      const staff = item.el.closest('g.staff') as SVGGraphicsElement | null;
+      if (!staff || staff.getClientRects().length === 0) continue;
+      if (!staves.has(staff)) staves.set(staff, []);
+      staves.get(staff)!.push(item);
+    }
+    for (const [staff, notes] of staves) {
+      try {
+        const staffBox = staff.getBBox();
+        const toStaff = staff.getCTM()?.inverse();
+        const boxes = notes.map(({ el }) => {
+          const box = el.getBBox();
+          const ctm = el.getCTM();
+          return toStaff && ctm ? transformBox(box, toStaff.multiply(ctm)) : box;
+        });
+        const left = Math.min(...boxes.map((b) => b.x));
+        const right = Math.max(...boxes.map((b) => b.x + b.width));
+        const rect = playheadRect({ x: left, y: staffBox.y, width: right - left, height: staffBox.height }, staffBox);
+        const band = document.createElementNS(SVG_NS, 'rect');
+        band.setAttribute('class', `${PLAYHEAD_CLASS} ${notes[0].partClass ?? 'kt-part-1'}`);
+        band.setAttribute('x', String(rect.x));
+        band.setAttribute('y', String(rect.y));
+        band.setAttribute('width', String(rect.width));
+        band.setAttribute('height', String(rect.height));
+        staff.insertBefore(band, staff.firstChild);
+      } catch { /* hidden staff */ }
+    }
+  }
+
+  visibleBand(): { top: number; bottom: number } {
+    let top = 0;
+    const header = document.querySelector('.folio-header');
+    if (header && ['sticky', 'fixed'].includes(getComputedStyle(header).position)) {
+      top = Math.max(0, header.getBoundingClientRect().bottom);
+    }
+    let bottom = window.innerHeight;
+    let popup: Element | null = null;
+    if (this.isPanelOpen() && this.panel) {
+      const more = this.panel.querySelector('.m-settings__more');
+      popup = ['fixed', 'absolute'].includes(getComputedStyle(this.panel).position) ? this.panel : more;
+    }
+    for (const el of [this.root, popup]) {
+      if (!el || el.getClientRects().length === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < bottom) bottom = rect.top;
+    }
+    return { top: top + EDGE, bottom: bottom - EDGE };
+  }
+
+  keepInView(el: Element): void {
+    const delta = scrollDelta(el.getBoundingClientRect(), this.visibleBand());
+    if (delta === 0) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    const from = window.scrollY;
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const to = Math.min(max, Math.max(0, from + delta));
+    if (Math.abs(to - from) < 1) return;
+    this.follow.ownScroll(from, to);
+    window.scrollTo({ top: to, behavior: calm || touch ? 'auto' : 'smooth' });
+  }
+
+  clearHighlight(): void {
+    this.highlighted.forEach(({ el, partClass }) => el.classList.remove(PLAYING_CLASS, partClass ?? 'kt-part-1'));
+    this.highlighted = [];
+    document.querySelectorAll('.' + PLAYHEAD_CLASS).forEach((band) => band.remove());
+  }
+
+  stop(message = 'Ready'): void {
+    this.pendingStart = null;
+    this.cancelSamplePrefetch?.();
+    this.cancelSamplePrefetch = null;
+    const run = this.run;
+    this.run = null;
+    if (run && this.ctx) {
+      document.dispatchEvent(new CustomEvent('kt:audio-stop', { detail: { source: this.id, slug: this.slug } }));
+      cancelAnimationFrame(run.raf);
+      const now = this.ctx.currentTime;
+      run.out.gain.cancelScheduledValues(now);
+      run.out.gain.setTargetAtTime(0.0001, now, 0.03);
+      run.countdown?.cancel();
+      run.clickBus.gain.cancelScheduledValues(now);
+      run.clickBus.gain.setTargetAtTime(0, now, 0.01);
+      run.clickVoices.forEach((o) => { try { o.stop(now + 0.05); } catch { /* stopped */ } });
+      run.oscillators.forEach((o) => { try { o.stop(now + 0.15); } catch { /* stopped */ } });
+      run.sampleVoices.forEach((o) => { try { o.stop(now + 0.15); } catch { /* stopped */ } });
+    }
+    this.audioUnlock.release();
+    this.endLeadIn();
+    this.clearHighlight();
+    this.follow.stop();
+    this.listenForUser(false);
+    this.updateFollowButton();
+    this.setButton(false);
+    this.setStatus(message);
+  }
+}
+
+function parseConfig(configOrJson: PlayerMountConfig | string): PlayerMountConfig {
+  return typeof configOrJson === 'string' ? (JSON.parse(configOrJson) as PlayerMountConfig) : configOrJson;
+}
+
+export function mountPlayer(root: HTMLElement | null, configOrJson: PlayerMountConfig | string): void {
+  if (!root) return;
+  const config = parseConfig(configOrJson);
+  const existing = instances.get(root);
+  if (existing) {
+    existing.applyConfig(config);
+    return;
+  }
+  instances.set(root, new TunePlayerController(root, config));
+}
+
+export function updatePlayerConfig(root: HTMLElement | null, configOrJson: PlayerMountConfig | string): void {
+  if (!root) return;
+  const config = parseConfig(configOrJson);
+  const existing = instances.get(root);
+  if (existing) existing.applyConfig(config);
+  else mountPlayer(root, config);
+}
+
+export function stopAllPlayers(): void {
+  for (const player of activePlayers) player.stop('Stopped');
+}
+
+export function disposePlayer(root: HTMLElement | null): void {
+  if (!root) return;
+  instances.get(root)?.dispose();
+}

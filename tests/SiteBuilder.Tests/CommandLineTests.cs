@@ -7,14 +7,17 @@ public class CommandLineTests
     private static BuildOptions BuildOf(params string[] args) => Assert.IsType<BuildCommand>(CommandLine.Parse(args)).Options;
 
     [Fact]
-    public void A_build_takes_the_tune_folders_the_output_and_the_verovio_options()
+    public void A_build_takes_the_tune_folders_the_app_and_the_verovio_options()
     {
-        var o = BuildOf("--tunes", "tunes", "--tunes", "samples", "--out", "site", "--browser", "b", "--verovio-js", "js",
+        var o = BuildOf("build", "--tunes", "tunes", "--tunes", "samples", "--out", "site", "--app", "app-www",
+            "--base-href", "/tunebook/", "--contact", "hello@example.com", "--verovio-js", "js",
             "--verovio-data", "d", "--verovio-library", "l");
 
         Assert.Equal(["tunes", "samples"], o.TuneFolders);
         Assert.Equal("site", o.Out);
-        Assert.Equal("b", o.Browser);
+        Assert.Equal("app-www", o.App);
+        Assert.Equal("/tunebook/", o.BaseHref);
+        Assert.Equal("hello@example.com", o.Contact);
         Assert.Equal("js", o.VerovioJs);
         Assert.Equal("d", o.VerovioData);
         Assert.Equal("l", o.VerovioLibrary);
@@ -28,6 +31,8 @@ public class CommandLineTests
     [InlineData("--python", "python")]
     [InlineData("--verovio-worker", "worker.dll")]
     [InlineData("--verovio-licences", "licences")]
+    [InlineData("--web", "web")]
+    [InlineData("--browser", "browser")]
     public void The_options_of_the_old_engines_are_gone(string option, string value)
     {
         var error = Assert.IsType<CommandError>(CommandLine.Parse([option, value]));

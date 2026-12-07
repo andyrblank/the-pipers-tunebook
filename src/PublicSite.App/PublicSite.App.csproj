@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ClientProjectDir>$(MSBuildProjectDirectory)\..\..</ClientProjectDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.13" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.13" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(BwwRenderRoot)src\BwwRender\BwwRender.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ClientRootModule Include="Client\*.ts" Exclude="Client\**\*.d.ts" />
+    <ClientPlayerModule Include="Client\player\*.ts" Exclude="Client\**\*.d.ts" />
+    <ClientTypeScript Include="Client\**\*.ts" />
+    <ClientJavaScript Include="@(ClientRootModule->'wwwroot\js\%(Filename).js');@(ClientPlayerModule->'wwwroot\js\player\%(Filename).js')" />
+    <!-- Register emitted JS files even on a clean build before tsc runs. -->
+    <Content Remove="wwwroot\js\**\*.js" />
+    <Content Include="@(ClientRootModule->'wwwroot\js\%(Filename).js')" Link="wwwroot\js\%(Filename).js" CopyToPublishDirectory="PreserveNewest" Watch="false" />
+    <Content Include="@(ClientPlayerModule->'wwwroot\js\player\%(Filename).js')" Link="wwwroot\js\player\%(Filename).js" CopyToPublishDirectory="PreserveNewest" Watch="false" />
+    <Watch Include="@(ClientTypeScript)" />
+  </ItemGroup>
+
+  <Target Name="RestoreClientCompiler"
+          Condition="'$(BuildTypeScript)' != 'false' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="$(ClientProjectDir)\package.json"
+          Outputs="$(ClientProjectDir)\node_modules\typescript\bin\tsc">
+    <Exec Command="npm install --no-audit --no-fund" WorkingDirectory="$(ClientProjectDir)" />
+  </Target>
+
+  <Target Name="CompileClientTypeScript" BeforeTargets="AssignTargetPaths;ResolveProjectStaticWebAssets;PrepareForBuild"
+          DependsOnTargets="RestoreClientCompiler"
+          Condition="'$(BuildTypeScript)' != 'false' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="@(ClientTypeScript);$(ClientProjectDir)\tsconfig.client.json"
+          Outputs="@(ClientJavaScript)">
+    <Exec Command="npm run build:client" WorkingDirectory="$(ClientProjectDir)" />
+  </Target>
+
+  <Target Name="CleanClientJavaScript" AfterTargets="CoreClean">
+    <Delete Files="@(ClientJavaScript)" />
+  </Target>
+
+</Project>

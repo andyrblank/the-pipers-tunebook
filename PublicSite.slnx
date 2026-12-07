@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SiteBuilder/SiteBuilder.csproj" />
+    <Project Path="src/PublicSite.App/PublicSite.App.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SiteBuilder.Tests/SiteBuilder.Tests.csproj" />
+    <Project Path="tests/PublicSite.App.Tests/PublicSite.App.Tests.csproj" />
   </Folder>
 </Solution>

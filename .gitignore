@@ -4,3 +4,6 @@ site/
 [Oo]bj/
 *.user
 .vs/
+node_modules/
+src/PublicSite.App/wwwroot/js/
+

@@ -2,63 +2,69 @@
 
 **Live site:** <https://andyrblank.github.io/the-pipers-tunebook/>
 
-A free website of bagpipe tunes with **the name of each melody note written above it**, for pipers who play by ear
-or don't read the staff well. Every tune has a player that follows the music, and PDFs to print. There is also an
-**Open a .bww** page: choose a Bagpipe Music Writer file on your computer and see it with the letters and hear it
-played. The file never leaves your computer; everything runs in the browser.
+A Blazor WebAssembly single-page application for bagpipe tunes with **the name of each melody note written above it**,
+a multi-part player that follows the music, stacked multi-piper scores, printable A4 PDFs, and local in-browser
+`.bww` / `.bwwm` opening & combining. Everything opened in the browser stays on your device.
 
-## Host your own tunebook
+## Features
 
-You're welcome to download or fork this project and make a tunebook for yourself or your pipe band. Add the tunes
-you play to `tunes/`, using the folders in `samples/` as examples. Follow the [build instructions](#building-it),
-then upload the generated `site/` folder to any static host, such as GitHub Pages or Cloudflare Pages.
+- **Highland Folio (Modern Earl of St. Andrews)** theme with automatic & manual Day / Night paper toggle.
+- **Per-note letter annotations** (`LG`–`HA`, `DT`, `DS`, `birl`) and animated playhead with chanter & drone synthesis (and
+  optional Freesound bagpipe chanter samples).
+- **Multi-part BWWM workflows (`/open`)**:
+  1. **Combine multiple `.bww` files**: select two or more `.bww` files (or click **+ Add part (.bww)** from a single opened tune), name and reorder parts, inspect live compatibility (beat/tempo/meter checks & whether parts can stack on one score), open directly into the Practice view for synchronized playback & stacked sheet music, and download as a single `.bwwm` file.
+  2. **Open a `.bwwm` file directly**: load a multi-part `.bwwm` bundle in the browser with part switching, play-along voices, stacked scores, A4 printing, and single-part `.bww` export.
+- **C# first, TypeScript second**: parsing, MEI generation, BWWM read/write, and compatibility checks run directly in C#
+  (`BwwRender` inside `PublicSite.App`); TypeScript (`src/PublicSite.App/Client/`) handles browser-only Web Audio,
+  Verovio WASM JS interop, local preferences, and print helpers.
 
-I use public-domain melodies as examples and include only settings I have the right to share.
-For your own edition, you can choose music you've written or have permission to publish. The builder currently
-accepts CC0 and CC BY 4.0 settings and asks for the melody's public-domain basis. If your collection uses other
-permissions, adapt the builder's checks and the rights notices on your pages to match.
+## Tunes & Disclaimer
 
-## The tunes
+All bagpipe tunes on this site are provided free of charge in good faith for pipers to learn and play. Every effort
+has been made to avoid copyright issues with the music shared here; the site footer displays a good-faith disclaimer and
+contact link (`--contact` during build).
 
-Contributions to this public collection are welcome by pull request. Please choose a public-domain melody in a
-setting you can share. Each tune's `tune.json` says why the
-melody is in the public domain, who wrote the setting (the `.bww`) and its licence: `CC0-1.0` or `CC-BY-4.0`. The
-build refuses a tune without them. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/tune-rights.md](docs/tune-rights.md).
-
-- `tunes/`: the site's tunes, one folder per tune (`tune.json` and its `.bww` files).
-- `samples/`: four sample tunes (CC0, written as test tunes for bww-render), used to build the site until `tunes/`
-  has real ones. Their pages say so.
+- `tunes/`: curated library tunes (including **Boys from the County Cork**, a two-part setting demonstrating `.bwwm`
+  combining, play-along, and stacked scores).
+- `samples/`: four CC0 sample tunes written as reference fixtures.
 
 ## Building it
 
-The music is engraved by [bww-render](https://github.com/andyrblank/bww-render) (MIT) with [Verovio](https://www.verovio.org/) (LGPL-3.0): native
-Verovio in a worker process of bww-render, so a Verovio crash or hang can't take the builder with it. Check out
-bww-render next to this repository (set `BwwRenderRoot` to another folder, with a trailing slash, to build against a
-different checkout), then from here:
+Prerequisites: **.NET 10 SDK** and **Node 24+** (for compiling the `Client/*.ts` modules via `tsc`). Native Verovio and
+Verovio JS come from the sibling `bww-render` repository (override with `BwwRenderRoot`, including trailing slash):
 
+```bash
+bash ../bww-render/native/build-verovio.sh          # native Verovio into ../bww-render/native/out (once)
+bash ../bww-render/native/fetch-verovio-js.sh       # Verovio WASM package into ../bww-render/native/out/verovio-js
+
+npm install
+dotnet publish src/PublicSite.App/PublicSite.App.csproj -c Release
+dotnet run --project src/SiteBuilder/SiteBuilder.csproj -- build \
+  --tunes tunes --tunes samples \
+  --app src/PublicSite.App/bin/Release/net10.0/publish/wwwroot \
+  --verovio-js ../bww-render/native/out/verovio-js \
+  --out site
+
+dotnet run --project src/SiteBuilder/SiteBuilder.csproj -- serve site   # http://127.0.0.1:5080/
 ```
-bash ../bww-render/native/build-verovio.sh          # native Verovio into ../bww-render/native/out (needs CMake and a C++17 compiler; once)
-bash ../bww-render/native/fetch-verovio-js.sh       # Verovio's WebAssembly build for the Open page, into native/out/verovio-js
-dotnet publish ../bww-render/src/BwwRender.Browser -c Release      # the Open page's WebAssembly engine and bww-render.js
-dotnet run --project src/SiteBuilder -- --tunes tunes --tunes samples --out site \
-  --browser ../bww-render/src/BwwRender.Browser/bin/Release/net10.0/publish/wwwroot \
-  --verovio-js ../bww-render/native/out/verovio-js
-dotnet run --project src/SiteBuilder -- serve site              # then open http://127.0.0.1:5080/
+
+Optional build flags:
+
+- `--base-href /subpath/` — rewrite `<base href="...">` and `404.html` redirect base for subpath hosting (such as GitHub Pages project sites; defaults to `/`).
+- `--contact <email-or-url>` — contact link shown in the footer disclaimer (defaults to GitHub issues).
+- `--verovio-data` / `--verovio-library` — override native Verovio auto-discovery.
+
+`serve [folder] [port]` serves the built SPA on `127.0.0.1` with fallback routing to `index.html`, MIME types for `.wasm`, `.mjs`, `.bww`, and `.bwwm`, and refuses port `5060` (blocked by browsers).
+
+## Testing
+
+```bash
+npm test                   # builds TypeScript client modules and runs Node tests in tests/js/
+dotnet test PublicSite.slnx
 ```
 
-Verovio is found from `--verovio-data` and `--verovio-library`, else `BWW_VEROVIO_DATA` and `BWW_VEROVIO_LIBRARY`, else
-the `native/out` folder `BWW_VEROVIO_NATIVE` names, else `native/out` in the bww-render the builder was built against. The
-worker program (`BwwRender.Verovio.Worker.dll`) is built with the builder and sits next to it. Without `--browser` and
-`--verovio-js` the Open page is built without its engine (it says so, and the file chooser is disabled).
-
-`serve [folder] [port]` is a small static server for a look at the built site (defaults: `site`, port 5080; it listens on
-127.0.0.1 only). It sends `.mjs` and `.wasm` with the types browsers need, and refuses port 5060, which browsers block.
-
-Tests: `dotnet test PublicSite.slnx` (set `BWW_VEROVIO_NATIVE` to run the real-engraving test; it is skipped without Verovio).
-To check that a change leaves the pages as they were, build the samples before and after into two folders and run the tests with
-`SITE_SNAPSHOT_A` and `SITE_SNAPSHOT_B` set to them: the compare ignores Verovio's random ids and PDF dates.
+Set `BWW_VEROVIO_NATIVE=../bww-render/native/out` so `RealEngravingTests` runs against native Verovio as well.
 
 ## Licences
 
-The code is MIT ([LICENSE](LICENSE)). Each tune keeps its own licence (in its `tune.json` and on its page). Third-party
-parts: see [NOTICE](NOTICE).
+Code in this repository is MIT-licensed ([LICENSE](LICENSE)). Third-party components (Verovio LGPL-3.0, Leipzig font OFL-1.1, Archivo & Atkinson Hyperlegible OFL-1.1, Freesound bagpipe samples CC0 1.0): see [NOTICE](NOTICE).

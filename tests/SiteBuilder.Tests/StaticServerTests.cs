@@ -13,11 +13,12 @@ public class StaticServerTests
         File.WriteAllText(Path.Combine(folder, "app.js"), "1");
         File.WriteAllText(Path.Combine(folder, "tune.json"), "{}");
         File.WriteAllText(Path.Combine(folder, "tune.bww"), "x");
+        File.WriteAllText(Path.Combine(folder, "tune.bwwm"), "<bwwm version=\"1\"/>");
         File.WriteAllBytes(Path.Combine(folder, "icudt.dat"), [1, 2, 3]);
         File.WriteAllBytes(Path.Combine(folder, "something.unknownext"), [1]);
         File.WriteAllText(Path.Combine(folder, "index.html"), "<p>home</p>");
-        Directory.CreateDirectory(Path.Combine(folder, "tunes", "a"));
-        File.WriteAllText(Path.Combine(folder, "tunes", "a", "index.html"), "<p>a</p>");
+        Directory.CreateDirectory(Path.Combine(folder, "data", "tunes", "a"));
+        File.WriteAllText(Path.Combine(folder, "data", "tunes", "a", "tune.json"), "{}");
         return folder;
     }
 
@@ -35,10 +36,11 @@ public class StaticServerTests
     [InlineData("/app.js", "text/javascript")]
     [InlineData("/tune.json", "application/json")]
     [InlineData("/tune.bww", "text/plain")]
+    [InlineData("/tune.bwwm", "application/xml")]
     [InlineData("/icudt.dat", "application/octet-stream")]
     [InlineData("/something.unknownext", "application/octet-stream")]
     [InlineData("/index.html", "text/html")]
-    public async Task Files_are_served_with_the_types_the_open_page_needs(string path, string type)
+    public async Task Files_are_served_with_the_types_the_app_needs(string path, string type)
     {
         var (response, actual, _) = await Get(path);
 
@@ -48,18 +50,24 @@ public class StaticServerTests
 
     [Theory]
     [InlineData("/", "<p>home</p>")]
-    [InlineData("/tunes/a/", "<p>a</p>")]
-    public async Task A_folder_serves_its_index_page(string path, string html)
+    [InlineData("/tune/amazing-grace", "<p>home</p>")]
+    [InlineData("/open", "<p>home</p>")]
+    [InlineData("/letters", "<p>home</p>")]
+    public async Task Spa_routes_fall_back_to_index_html(string path, string html)
     {
-        var (_, _, body) = await Get(path);
+        var (response, _, body) = await Get(path);
 
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(html, body);
     }
 
-    [Fact]
-    public async Task A_missing_file_is_a_404()
+    [Theory]
+    [InlineData("/nope.html")]
+    [InlineData("/data/missing.json")]
+    [InlineData("/_framework/missing.wasm")]
+    public async Task Missing_asset_files_still_return_404(string path)
     {
-        var (response, _, _) = await Get("/nope.html");
+        var (response, _, _) = await Get(path);
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
     }

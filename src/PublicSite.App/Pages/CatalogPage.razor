@@ -1,0 +1,161 @@
+@page "/"
+@inject CatalogStore Catalog
+@inject SessionStore Sessions
+
+<PageTitle>The Piper's Tunebook</PageTitle>
+
+<section class="folio-hero">
+    <div class="folio-hero__copy">
+        <span class="m-tag">Free Public Bagpipe Tunebook</span>
+        <h1>Bagpipe tunes with the letters</h1>
+        <p>
+            Every tune has the note name written above each melody note, a multi-part player that follows the music,
+            and clean PDFs to print. Have <code>.bww</code> or <code>.bwwm</code> files of your own? Open them right in this browser; nothing is uploaded.
+        </p>
+    </div>
+    <a class="m-btn m-btn--primary" href="open">Open .bww / .bwwm</a>
+</section>
+
+@if (_loading)
+{
+    <div class="m-panel"><p>Loading tunes…</p></div>
+}
+else if (_error is not null)
+{
+    <div class="m-panel" role="alert">
+        <p>@_error</p>
+    </div>
+}
+else
+{
+    <div class="folio-toolbar">
+        <div class="folio-search">
+            <input type="search"
+                   aria-label="Search tunes by title, type, or composer"
+                   placeholder="Search title, type, or composer…"
+                   @bind="_query"
+                   @bind:event="oninput" />
+        </div>
+        <div class="folio-pills" role="group" aria-label="Filter by tune type">
+            @foreach (var type in _types)
+            {
+                <button type="button"
+                        class="folio-pill"
+                        aria-pressed="@(_selectedType == type ? "true" : "false")"
+                        @onclick="() => _selectedType = type">
+                    @type
+                </button>
+            }
+        </div>
+    </div>
+
+    var filtered = CatalogStore.Filter(_tunes, _query, _selectedType);
+    @if (filtered.Count == 0)
+    {
+        <div class="m-panel">
+            <p>No tune matches that filter.</p>
+            <button type="button" class="m-btn m-btn--secondary" @onclick="ClearFilters">Show all tunes</button>
+        </div>
+    }
+    else
+    {
+        <div class="folio-grid">
+            @foreach (var tune in filtered)
+            {
+                <a class="folio-card" href="tune/@tune.Slug">
+                    <div class="folio-card__top">
+                        <div>
+                            <h2 class="folio-card__title">@tune.Title</h2>
+                            <p class="folio-card__facts">@FormatFacts(tune)</p>
+                        </div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                            @if (tune.MultiPart)
+                            {
+                                <span class="m-tag">@tune.PartCount parts</span>
+                            }
+                            @if (tune.Sample)
+                            {
+                                <span class="m-tag m-tag--muted">Sample</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="folio-card__foot">
+                        <span>@tune.Tempo BPM</span>
+                        <span>Open sheet →</span>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+
+    @if (Sessions.Arrangements.Count > 0)
+    {
+        <section style="margin-top: var(--space-5);">
+            <h2 class="m-panel__title">Opened in this browser session</h2>
+            <div class="folio-grid">
+                @foreach (var s in Sessions.Arrangements)
+                {
+                    <a class="folio-card" href="session/@s.Id">
+                        <div class="folio-card__top">
+                            <div>
+                                <h3 class="folio-card__title">@s.Title</h3>
+                                <p class="folio-card__facts">@(s.Parts.Count == 1 ? "Local .bww" : $"{s.Parts.Count} parts · Local .bwwm")</p>
+                            </div>
+                            <span class="m-tag">Session</span>
+                        </div>
+                        <div class="folio-card__foot">
+                            <span>@(s.Parts.FirstOrDefault()?.Tempo ?? 80) BPM</span>
+                            <span>Resume practice →</span>
+                        </div>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+}
+
+<p class="folio-more">
+    Looking for more? The <a href="https://bagpipetunes.intertechnics.com/" target="_blank" rel="noopener noreferrer">Bagpipe Player collection</a>
+    has thousands of <code>.bww</code> files; open any of them locally on the <a href="open">Open .bww / .bwwm</a> page.
+</p>
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private IReadOnlyList<CatalogTuneSummary> _tunes = [];
+    private List<string> _types = ["All"];
+    private string _query = "";
+    private string _selectedType = "All";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var manifest = await Catalog.GetCatalogAsync();
+            _tunes = manifest.Tunes;
+            var distinctTypes = _tunes
+                .Select(t => t.Type)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(t => t, StringComparer.OrdinalIgnoreCase);
+            _types = ["All", .. distinctTypes];
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not load the tune catalog: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ClearFilters()
+    {
+        _query = "";
+        _selectedType = "All";
+    }
+
+    private static string FormatFacts(CatalogTuneSummary tune) =>
+        string.Join(" · ", new[] { tune.Type, tune.Composer }.Where(s => !string.IsNullOrWhiteSpace(s)));
+}

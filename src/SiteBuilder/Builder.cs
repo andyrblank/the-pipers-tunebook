@@ -6,7 +6,6 @@ using BwwRender.Engraving;
 using BwwRender.Pdf;
 using BwwRender.Verovio;
 
-
 namespace PublicSite.SiteBuilder;
 
 /// <summary>What to build from, where to, and with which Verovio engine.</summary>
@@ -16,11 +15,13 @@ internal sealed record BuildOptions
     public string Out { get; init; } = "site";
     /// <summary>Project root used to resolve and protect build paths. Defaults to the current directory.</summary>
     public string? ProjectRoot { get; init; }
-    /// <summary>The site's static files (css, js, fonts, audio): <c>web/</c>.</summary>
-    public string Web { get; init; } = "web";
-    /// <summary>BwwRender.Browser's published <c>wwwroot</c> (with <c>_framework/</c>), for the Open page. Optional.</summary>
-    public string? Browser { get; init; }
-    /// <summary>The <c>dist</c> folder of the verovio npm package (6.4.1), for the Open page. Optional.</summary>
+    /// <summary>Published <c>PublicSite.App</c> <c>wwwroot</c> folder (contains <c>index.html</c> and <c>_framework/</c>).</summary>
+    public string? App { get; init; }
+    /// <summary>SPA base href, for example <c>/</c> or <c>/pipers-tunebook/</c>.</summary>
+    public string BaseHref { get; init; } = "/";
+    /// <summary>Contact email or URL shown in the site disclaimer.</summary>
+    public string Contact { get; init; } = CommandLine.DefaultContact;
+    /// <summary>Folder containing <c>verovio.mjs</c>, <c>verovio-module.mjs</c> (or wasm), and licence files.</summary>
     public string? VerovioJs { get; init; }
     /// <summary>Verovio's <c>data</c> folder; empty means <see cref="VerovioLocator"/> looks for it.</summary>
     public string VerovioData { get; init; } = "";
@@ -35,6 +36,78 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
     private static readonly UTF8Encoding Utf8 = new(false);
     private static readonly long MaxBwwFileBytes = BwwLimitOptions.Default.MaxBwwChars * 4L + 4;
 
+    private sealed record EngravedPartState(
+        int PartId,
+        string Name,
+        int Order,
+        bool PlaysTogether,
+        bool Stacks,
+        string? CompatibilityReason,
+        IReadOnlyList<TuneSourceJson> Sources,
+        IReadOnlyList<PartShape> Shapes,
+        BwwmPart? ScoreBwwmPart,
+        int FirstSourceId);
+
+    private sealed record TuneSourceJson(
+        int Id,
+        string Title,
+        int Tempo,
+        string Meter,
+        string DesktopSvgUrl,
+        string PhoneSvgUrl,
+        string TimelineUrl,
+        string LettersPdfUrl,
+        string NoLettersPdfUrl,
+        string BwwUrl,
+        string BwwFileName);
+
+    private sealed record TunePartJson(
+        int Id,
+        string Name,
+        int Order,
+        bool PlaysTogether,
+        bool Stacks,
+        string? CompatibilityReason,
+        IReadOnlyList<TuneSourceJson> Sources);
+
+    private sealed record TuneScoreJson(
+        string Key,
+        IReadOnlyList<int> PartIds,
+        string DesktopSvgUrl,
+        string PhoneSvgUrl,
+        string LettersPdfUrl,
+        string NoLettersPdfUrl);
+
+    private sealed record TuneDetailJson(
+        string Slug,
+        string Title,
+        string Type,
+        string Composer,
+        bool Sample,
+        string? BwwmUrl,
+        IReadOnlyList<TunePartJson> Parts,
+        IReadOnlyList<TuneScoreJson> Scores);
+
+    private sealed record CatalogTuneJson(
+        string Slug,
+        string Title,
+        string Type,
+        string Composer,
+        int Tempo,
+        int PartCount,
+        IReadOnlyList<string> PartNames,
+        bool MultiPart,
+        bool Sample);
+
+    private sealed record CatalogManifestJson(
+        string SiteName,
+        string EngraverVersion,
+        bool VerovioReady,
+        string Contact,
+        string Disclaimer,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object>> Layouts,
+        IReadOnlyList<CatalogTuneJson> Tunes);
+
     /// <summary>The engraver: native Verovio in the worker process that sits next to this program.</summary>
     /// <exception cref="VerovioNotFoundException">Verovio or the worker could not be found; the message says how to fix that.</exception>
     public static IEngraver CreateEngraver(BuildOptions o)
@@ -43,7 +116,6 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
             Directory.GetCurrentDirectory(), BuildInfo.BwwRenderRoot);
         if (!File.Exists(VerovioLocator.WorkerPath))
             throw new VerovioNotFoundException($"The engraving worker '{VerovioLocator.WorkerPath}' is missing; build the site builder again (dotnet build).");
-        // Started through 'dotnet site-builder.dll' or the apphost: the worker's .dll needs the dotnet host.
         var host = Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ? Environment.ProcessPath! : "dotnet";
         return new NativeWorkerEngraver(new NativeWorkerOptions(VerovioLocator.WorkerPath, verovio.Data, verovio.Library, TimeoutSeconds: 120, Dotnet: host));
     }
@@ -52,7 +124,7 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
     {
         var projectRoot = Path.GetFullPath(options.ProjectRoot ?? Directory.GetCurrentDirectory());
         var output = ValidateOutputPath(options.Out, projectRoot,
-            options.TuneFolders.Append(options.Web).Concat([options.Browser, options.VerovioJs, options.VerovioData, options.VerovioLibrary])
+            options.TuneFolders.Concat([options.App, options.VerovioJs, options.VerovioData, options.VerovioLibrary])
                 .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!));
         var problems = new List<string>();
         var warnings = new List<string>();
@@ -63,25 +135,73 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
 
         if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
         Directory.CreateDirectory(output);
-        CopyDirectory(options.Web, Path.Combine(output, "assets"));
 
-        var built = new List<(LoadedTune Tune, string Href)>();
+        var baseHref = SpaHostFiles.NormalizeBaseHref(options.BaseHref);
+        if (!string.IsNullOrWhiteSpace(options.App) && Directory.Exists(options.App))
+        {
+            CopyDirectory(options.App, output);
+            var indexPath = Path.Combine(output, "index.html");
+            if (File.Exists(indexPath))
+            {
+                var updatedIndex = SpaHostFiles.RewriteBaseHref(File.ReadAllText(indexPath), baseHref);
+                File.WriteAllText(indexPath, updatedIndex, Utf8);
+                File.Delete(indexPath + ".br");
+                File.Delete(indexPath + ".gz");
+            }
+            else
+            {
+                warnings.Add($"No index.html found in --app '{options.App}'; wrote a fallback shell.");
+                Write(output, "index.html", SpaHostFiles.FallbackPlaceholderIndex(baseHref));
+            }
+        }
+        else
+        {
+            warnings.Add("No --app: built data and fallback host without the Blazor WebAssembly bundle.");
+            Write(output, "index.html", SpaHostFiles.FallbackPlaceholderIndex(baseHref));
+        }
+
+        Write(output, "404.html", SpaHostFiles.Build404Html(baseHref));
+
+        var verovioReady = !string.IsNullOrWhiteSpace(options.VerovioJs) && Directory.Exists(options.VerovioJs);
+        if (verovioReady)
+            CopyDirectory(options.VerovioJs!, Path.Combine(output, "verovio"));
+        else
+            warnings.Add("No --verovio-js: in-browser opening will run without client-side Verovio engraving.");
+
+        var catalogTunes = new List<CatalogTuneJson>();
         var pages = 0;
         foreach (var tune in tunes.OrderBy(t => t.File.Title, StringComparer.OrdinalIgnoreCase))
         {
             var before = problems.Count;
-            var written = await BuildTuneAsync(output, tune, problems, warnings, ct);
-            if (problems.Count == before)
+            var (summary, engravedCount) = await BuildTuneAsync(output, tune, problems, warnings, ct);
+            if (problems.Count == before && summary is not null)
             {
-                built.Add((tune, $"tunes/{tune.Slug}/index.html"));
-                pages += written;
+                catalogTunes.Add(summary);
+                pages += engravedCount;
             }
         }
 
-        Write(output, "index.html", Pages.Layout("", Pages.SiteName, Catalog(built), ["catalog.js"]));
-        Write(output, "letters.html", Pages.Layout("", $"The letters - {Pages.SiteName}", LettersPage()));
-        BuildOpenPage(output, warnings);
-        return new BuildReport(built.Count, pages + 3, problems, warnings);
+        var layouts = new Dictionary<string, IReadOnlyDictionary<string, object>>
+        {
+            ["desktop"] = MusicLayouts.DesktopLayout().Options,
+            ["phone"] = MusicLayouts.PhoneLayout().Options,
+            ["print"] = MusicLayouts.PrintLayout().Options,
+            ["scoreDesktop"] = MusicLayouts.ScoreDesktopLayout().Options,
+            ["scorePhone"] = MusicLayouts.ScorePhoneLayout().Options,
+            ["scorePrint"] = MusicLayouts.ScorePrintLayout().Options,
+        };
+
+        var manifest = new CatalogManifestJson(
+            SpaHostFiles.SiteName,
+            BwwRender.Engraving.EngraverVersion.Current,
+            verovioReady,
+            options.Contact,
+            SpaHostFiles.DefaultDisclaimer,
+            layouts,
+            catalogTunes);
+        Write(output, Path.Combine("data", "catalog.json"), JsonSerializer.Serialize(manifest, JsonSerializerOptions.Web));
+
+        return new BuildReport(catalogTunes.Count, pages + 1, problems, warnings);
     }
 
     /// <summary>Resolves the output and refuses to clear the project or any configured build input.</summary>
@@ -117,42 +237,64 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
         }
     }
 
-    private async Task<int> BuildTuneAsync(string output, LoadedTune tune, List<string> problems, List<string> warnings, CancellationToken ct)
+    private async Task<(CatalogTuneJson? Summary, int EngravedCount)> BuildTuneAsync(
+        string output, LoadedTune tune, List<string> problems, List<string> warnings, CancellationToken ct)
     {
-        var folder = Path.Combine(output, "tunes", tune.Slug);
+        var relBase = $"data/tunes/{tune.Slug}";
+        var folder = Path.Combine(output, "data", "tunes", tune.Slug);
         Directory.CreateDirectory(folder);
+
         var sourceId = 0;
-        var partPages = new List<(string Name, string File, string Html)>();
-        foreach (var (part, paths) in tune.Parts)
+        var partStates = new List<EngravedPartState>();
+        var bwwmInputs = new List<BwwmPartInput>();
+        var canWriteBwwm = tune.BwwmPath is null && tune.Parts.Count > 1;
+
+        for (var partIndex = 0; partIndex < tune.Parts.Count; partIndex++)
         {
-            var sheetPages = new List<string>();
-            var sources = new List<(int Id, string Title, int Tempo, string TimelineUrl)>();
-            var downloads = new StringBuilder();
-            foreach (var path in paths)
+            var part = tune.Parts[partIndex];
+            var partId = partIndex + 1;
+            var sourcesJson = new List<TuneSourceJson>();
+            var shapes = new List<PartShape>();
+            BwwmPart? scorePart = null;
+            var firstSourceId = 0;
+
+            foreach (var src in part.Sources)
             {
                 sourceId++;
-                var name = $"{tune.Slug}/{Path.GetFileName(path)}";
-                byte[] bytes;
-                try
+                var name = $"{tune.Slug}/{src.FileName}";
+                string? text = src.InlineBwwText;
+                byte[]? rawBytes = null;
+
+                if (text is null && src.FilePath is not null)
                 {
-                    using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    if (input.Length > MaxBwwFileBytes)
+                    try
                     {
-                        problems.Add($"{name}: file is too large to read safely ({input.Length} bytes; maximum is {MaxBwwFileBytes} bytes).");
+                        using var input = new FileStream(src.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        if (input.Length > MaxBwwFileBytes)
+                        {
+                            problems.Add($"{name}: file is too large to read safely ({input.Length} bytes; maximum is {MaxBwwFileBytes} bytes).");
+                            continue;
+                        }
+
+                        rawBytes = new byte[checked((int)input.Length)];
+                        input.ReadExactly(rawBytes);
+                    }
+                    catch (IOException ex)
+                    {
+                        problems.Add($"{name}: could not read the file: {ex.Message}");
                         continue;
                     }
 
-                    bytes = new byte[checked((int)input.Length)];
-                    input.ReadExactly(bytes);
+                    text = BwwText.Decode(rawBytes, out _);
+                    if (text is null) { problems.Add($"{name}: not a text file."); continue; }
                 }
-                catch (IOException ex)
+
+                if (text is null)
                 {
-                    problems.Add($"{name}: could not read the file: {ex.Message}");
+                    problems.Add($"{name}: missing source text.");
                     continue;
                 }
 
-                var text = BwwText.Decode(bytes, out _);
-                if (text is null) { problems.Add($"{name}: not a text file."); continue; }
                 if (BwwLimits.CheckText(text) is { } tooLarge)
                 {
                     problems.Add($"{name}: {tooLarge.Message}");
@@ -184,141 +326,212 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
                 var desktop = WebSvg.Prepare(sheets.DesktopSvg, $"m{sourceId}-", sourceId, "desktop", label);
                 var phone = WebSvg.Prepare(sheets.PhoneSvg, $"m{sourceId}p-", sourceId, "phone", label);
                 if (desktop is null || phone is null) { problems.Add($"{name}: the engraved SVG is not plain SVG."); continue; }
-                sheetPages.Add(desktop + phone);
 
                 var stem = $"{sourceId}";
+                File.WriteAllText(Path.Combine(folder, $"{stem}-desktop.svg"), desktop, Utf8);
+                File.WriteAllText(Path.Combine(folder, $"{stem}-phone.svg"), phone, Utf8);
                 File.WriteAllText(Path.Combine(folder, $"{stem}.timeline.json"), JsonSerializer.Serialize(sheets.Timeline, JsonSerializerOptions.Web), Utf8);
-                File.WriteAllBytes(Path.Combine(folder, $"{stem}-letters.pdf"), pdf.Make(sheets.PrintLetters, Letters.KeyLine));
+                File.WriteAllBytes(Path.Combine(folder, $"{stem}-letters.pdf"), pdf.Make(sheets.PrintLetters, SpaHostFiles.PdfKeyLine));
                 File.WriteAllBytes(Path.Combine(folder, $"{stem}-no-letters.pdf"), pdf.Make(sheets.PrintPlain, null));
-                File.Copy(path, Path.Combine(folder, Path.GetFileName(path)), overwrite: true);
-                sources.Add((sourceId, title, PlayerTempo.For(music.Tempo), $"{stem}.timeline.json"));
-                var prefix = paths.Count > 1 ? $"{Pages.E(title)}: " : "";
-                downloads.Append($"""<li>{prefix}<a href="{stem}-letters.pdf">PDF with letters</a> · <a href="{stem}-no-letters.pdf">PDF, no letters</a> · <a href="{Uri.EscapeDataString(Path.GetFileName(path))}" download>.bww file</a></li>""");
+
+                var destBwwPath = Path.Combine(folder, src.FileName);
+                if (src.FilePath is not null)
+                    File.Copy(src.FilePath, destBwwPath, overwrite: true);
+                else
+                    File.WriteAllText(destBwwPath, text, Utf8);
+
+                shapes.Add(PartShape.FromTune(music));
+                if (firstSourceId == 0)
+                {
+                    firstSourceId = sourceId;
+                    scorePart = new BwwmPart(Slug(part.Name), part.Name, null, partId, text, parsed);
+                }
+                if (part.Sources.Count == 1 && canWriteBwwm)
+                    bwwmInputs.Add(new BwwmPartInput(Slug(part.Name), part.Name, null, partId, text));
+                else
+                    canWriteBwwm = false;
+
+                sourcesJson.Add(new TuneSourceJson(
+                    sourceId,
+                    title,
+                    PlayerTempo.For(music.Tempo),
+                    music.Meter.ToString(),
+                    $"{relBase}/{stem}-desktop.svg",
+                    $"{relBase}/{stem}-phone.svg",
+                    $"{relBase}/{stem}.timeline.json",
+                    $"{relBase}/{stem}-letters.pdf",
+                    $"{relBase}/{stem}-no-letters.pdf",
+                    $"{relBase}/{Uri.EscapeDataString(src.FileName)}",
+                    src.FileName));
             }
 
-            var file = partPages.Count == 0 ? "index.html" : $"{Slug(part.Name)}.html";
-            partPages.Add((part.Name, file, PartBody(sheetPages, sources, downloads.ToString())));
+            partStates.Add(new EngravedPartState(
+                partId,
+                part.Name,
+                partIndex,
+                true,
+                part.Sources.Count == 1,
+                part.Sources.Count > 1 ? "Stacked score is only supported for single-file parts." : null,
+                sourcesJson,
+                shapes,
+                scorePart,
+                firstSourceId));
         }
 
-        foreach (var (name, file, body) in partPages)
+        if (partStates.Count == 0 || partStates.Any(p => p.Sources.Count == 0))
+            return (null, 0);
+
+        // Compute play-along & stacking compatibility against Part 1.
+        var reference = partStates[0];
+        var finalParts = new List<TunePartJson>(partStates.Count);
+        var stackable = new List<EngravedPartState>();
+        if (reference.Stacks && reference.ScoreBwwmPart is not null) stackable.Add(reference);
+        finalParts.Add(new TunePartJson(
+            reference.PartId,
+            reference.Name,
+            reference.Order,
+            true,
+            reference.Stacks,
+            reference.CompatibilityReason,
+            reference.Sources));
+
+        for (var i = 1; i < partStates.Count; i++)
         {
-            var switcher = partPages.Count < 2 ? "" :
-                $"""<nav class="m-seg site-parts" aria-label="Part">{string.Concat(partPages.Select(p => $"""<a class="m-seg__btn" href="{p.File}"{(p.File == file ? " aria-current=\"page\"" : "")}>{Pages.E(p.Name)}</a>"""))}</nav>""";
-            var page = Pages.Layout("../../", $"{tune.File.Title}{(partPages.Count > 1 ? $" ({name})" : "")} - {Pages.SiteName}",
-                TuneHead(tune) + switcher + body, ["sheet-view.js", "tune-player.js"],
-                $"{tune.File.Title}, bagpipe sheet music with the note names written in. Free to play, print and share.");
-            File.WriteAllText(Path.Combine(folder, file), page, Utf8);
+            var candidate = partStates[i];
+            var compat = PartCompatibility.Check(reference.Name, reference.Shapes, candidate.Name, candidate.Shapes);
+            var canStack = compat.Stacks && candidate.Stacks && candidate.ScoreBwwmPart is not null;
+            var reason = compat.Reason ?? candidate.CompatibilityReason;
+            var resolved = candidate with { PlaysTogether = compat.PlaysTogether, Stacks = canStack, CompatibilityReason = reason };
+            if (canStack) stackable.Add(resolved);
+            finalParts.Add(new TunePartJson(
+                resolved.PartId,
+                resolved.Name,
+                resolved.Order,
+                resolved.PlaysTogether,
+                resolved.Stacks,
+                resolved.CompatibilityReason,
+                resolved.Sources));
         }
 
-        return partPages.Count;
-    }
-
-    private static string TuneHead(LoadedTune tune)
-    {
-        var f = tune.File;
-        var (licence, url) = TuneFiles.Licences[f.Setting.Licence];
-        var facts = new[] { f.Type, f.Composer }.Where(s => !string.IsNullOrWhiteSpace(s));
-        return $"""
-            <div class="site-tune-head">
-              <p class="site-crumb"><a href="../../index.html">All tunes</a></p>
-              <h1>{Pages.E(f.Title)}</h1>
-              <p class="site-facts">{Pages.E(string.Join(" · ", facts))}</p>
-              {(f.Sample ? """<p class="site-sample">A sample tune, used to build the site before its real tunes are checked.</p>""" : "")}
-            </div>
-            """ + Pages.LettersKey() + $"""
-            <details class="site-rights">
-              <summary>Who may use this tune</summary>
-              <p>Melody: {Pages.E(f.Melody)}</p>
-              <p>Setting by {Pages.E(f.Setting.By)}, shared under <a href="{url}">{licence}</a>{(string.IsNullOrWhiteSpace(f.Setting.Source) ? "" : $"; from {Pages.E(f.Setting.Source)}")}.</p>
-            </details>
-            """;
-    }
-
-    private static string PartBody(List<string> sheetPages, List<(int, string, int, string)> sources, string downloads) =>
-        Pages.SheetViewer(sheetPages) +
-        $"""<ul class="site-downloads">{downloads}</ul>""" +
-        Pages.Player("../../", sources);
-
-    private static string Catalog(List<(LoadedTune Tune, string Href)> tunes)
-    {
-        var rows = string.Concat(tunes.Select(t => $"""
-            <li class="site-catalog__row" data-search="{Pages.E($"{t.Tune.File.Title} {t.Tune.File.Type} {t.Tune.File.Composer}".ToLowerInvariant())}">
-              <a href="{t.Href}"><strong>{Pages.E(t.Tune.File.Title)}</strong></a>
-              <span class="site-catalog__facts">{Pages.E(string.Join(" · ", new[] { t.Tune.File.Type, t.Tune.File.Composer }.Where(s => !string.IsNullOrWhiteSpace(s))))}</span>
-            </li>
-            """));
-        var empty = tunes.Count == 0 ? """<p>No tunes yet.</p>""" : "";
-        return $"""
-            <h1>Bagpipe tunes with the letters</h1>
-            <p class="site-lede">Every tune has the note name written above each melody note, a player that follows the music, and PDFs to print.
-            Have a .bww file of your own? <a href="open/index.html">Open it here</a>; it never leaves your computer.</p>
-            <label class="site-search"><span>Search the tunes</span><input type="search" data-catalog-search placeholder="Title, type or composer" autocomplete="off"></label>
-            {empty}<ul class="site-catalog" data-catalog>{rows}</ul>
-            <p class="site-catalog__none" data-catalog-none hidden>No tune matches.</p>
-            <p class="site-more">Looking for more? The <a href="https://bagpipetunes.intertechnics.com/">Bagpipe Player collection</a> has thousands of .bww files; open any of them on this site's <a href="open/index.html">Open a .bww</a> page.</p>
-            """;
-    }
-
-    private static string LettersPage() => $"""
-        <h1>The letters</h1>
-        <p class="site-lede">The name of each melody note is written above it, so you can play a tune without reading the staff.</p>
-        {Pages.LettersKey()}
-        <ul>
-          <li>G and A are Low G and Low A; HG and HA are High G and High A. B, C, D, E and F are the notes between.</li>
-          <li><strong>DT</strong> (in red) is a D throw: a D played with the throw gracenotes, Low G up to C.</li>
-          <li><strong>DS</strong> (in red) is a D strike: a D with gracenotes from High G down to Low G.</li>
-          <li>Gracenotes (the small notes) have no letters. A tied note gets its letter again.</li>
-        </ul>
-        """;
-
-    private void BuildOpenPage(string output, List<string> warnings)
-    {
-        var open = Path.Combine(output, "open");
-        Directory.CreateDirectory(open);
-        var ready = options.Browser is not null && options.VerovioJs is not null;
-        if (options.Browser is not null) CopyDirectory(options.Browser, open, skip: ["index.html", "main.js"]);
-        else warnings.Add("No --browser: the Open page is built without its WebAssembly engine.");
-        if (options.VerovioJs is not null)
+        string? bwwmUrl = null;
+        if (tune.BwwmPath is not null)
         {
-            // verovio-module.mjs, verovio.mjs, the licence texts and the README that native/fetch-verovio-js.sh puts together.
-            CopyDirectory(options.VerovioJs, Path.Combine(open, "verovio"));
+            var fileName = $"{tune.Slug}.bwwm";
+            File.Copy(tune.BwwmPath, Path.Combine(folder, fileName), overwrite: true);
+            bwwmUrl = $"{relBase}/{fileName}";
         }
-        else warnings.Add("No --verovio-js: the Open page is built without Verovio.");
-
-        var layouts = JsonSerializer.Serialize(new Dictionary<string, IReadOnlyDictionary<string, object>>
+        else if (canWriteBwwm && bwwmInputs.Count == partStates.Count && bwwmInputs.Count >= 2)
         {
-            ["desktop"] = MusicLayouts.DesktopLayout().Options,
-            ["phone"] = MusicLayouts.PhoneLayout().Options,
-            ["print"] = MusicLayouts.PrintLayout().Options,
-        });
-        var body = $"""
-            <h1>Open a .bww</h1>
-            <p class="site-lede">Choose a .bww file from your computer to see it with the letters and hear it played.
-            <strong>The file stays on your computer</strong>: everything happens in this browser tab, and nothing is uploaded.</p>
-            <div class="site-open" data-open-bww data-ready="{(ready ? "true" : "false")}" data-layouts="{Pages.E(layouts)}">
-              <label class="site-open__pick m-btn m-btn--primary"><input type="file" accept=".bww,.BWW,text/plain" data-open-file> Choose a .bww file</label>
-              <p class="site-open__status" data-open-status role="status" aria-live="polite">{(ready ? "The music engine loads when you choose a file (about 3 MB, once)." : "This copy of the site was built without the music engine.")}</p>
-              <ul class="site-open__problems" data-open-problems hidden></ul>
-              <div data-open-result hidden>
-                <h2 data-open-title></h2>
-                {Pages.LettersKey()}
-                <p><button class="m-btn m-btn--secondary" type="button" data-open-print>Print with letters</button></p>
-                <div data-open-sheet></div>
-                <div data-open-player></div>
-              </div>
-            </div>
-            <template data-open-sheet-template>{Pages.SheetViewer([])}</template>
-            <template data-open-player-template>{Pages.Player("../", [])}</template>
-            """;
-        Write(output, "open/index.html", Pages.Layout("../", $"Open a .bww - {Pages.SiteName}", body, ["sheet-view.js", "tune-player.js", "open.js"],
-            "Open a .bww bagpipe tune from your computer and see it with the note names written in. Nothing is uploaded."));
+            var fileName = $"{tune.Slug}.bwwm";
+            var xml = BwwmWriter.Write(bwwmInputs);
+            File.WriteAllText(Path.Combine(folder, fileName), xml, Utf8);
+            bwwmUrl = $"{relBase}/{fileName}";
+        }
+
+        // Pre-engrave stacked score combinations (2..4 stackable parts).
+        var scores = new List<TuneScoreJson>();
+        var scoreCount = 0;
+        if (stackable.Count >= 2)
+        {
+            foreach (var combo in ScoreCombinations(stackable, maxSize: 4))
+            {
+                var partIds = combo.Select(c => c.PartId).ToList();
+                var key = string.Join("-", partIds);
+                var meiParts = combo.Select(c => new MeiScorePart(c.FirstSourceId, c.ScoreBwwmPart!)).ToList();
+                EngravedScore score;
+                try
+                {
+                    score = await TuneSheets.EngraveScoreAsync(meiParts, engraver, ct);
+                }
+                catch (EngravingException ex)
+                {
+                    warnings.Add($"{tune.Slug} (score {key}): {ex.Message}");
+                    continue;
+                }
+
+                var label = $"{tune.File.Title}, stacked score sheet music with letters";
+                var desktop = WebSvg.Prepare(score.DesktopSvg, "k-", partIds[0], "desktop", label);
+                var phone = WebSvg.Prepare(score.PhoneSvg, "kp-", partIds[0], "phone", label);
+                if (desktop is null || phone is null)
+                {
+                    warnings.Add($"{tune.Slug} (score {key}): stacked SVG is not plain SVG.");
+                    continue;
+                }
+
+                var stem = $"score-{key}";
+                File.WriteAllText(Path.Combine(folder, $"{stem}-desktop.svg"), desktop, Utf8);
+                File.WriteAllText(Path.Combine(folder, $"{stem}-phone.svg"), phone, Utf8);
+                File.WriteAllBytes(Path.Combine(folder, $"{stem}-letters.pdf"), pdf.Make(score.PrintLetters, SpaHostFiles.PdfKeyLine));
+                File.WriteAllBytes(Path.Combine(folder, $"{stem}-no-letters.pdf"), pdf.Make(score.PrintPlain, null));
+                scores.Add(new TuneScoreJson(
+                    key,
+                    partIds,
+                    $"{relBase}/{stem}-desktop.svg",
+                    $"{relBase}/{stem}-phone.svg",
+                    $"{relBase}/{stem}-letters.pdf",
+                    $"{relBase}/{stem}-no-letters.pdf"));
+                scoreCount++;
+            }
+        }
+
+        var detail = new TuneDetailJson(
+            tune.Slug,
+            tune.File.Title,
+            tune.File.Type,
+            tune.File.Composer,
+            tune.File.Sample,
+            bwwmUrl,
+            finalParts,
+            scores);
+        File.WriteAllText(Path.Combine(folder, "tune.json"), JsonSerializer.Serialize(detail, JsonSerializerOptions.Web), Utf8);
+
+        var tempo = finalParts[0].Sources[0].Tempo;
+        var summary = new CatalogTuneJson(
+            tune.Slug,
+            tune.File.Title,
+            tune.File.Type,
+            tune.File.Composer,
+            tempo,
+            finalParts.Count,
+            finalParts.Select(p => p.Name).ToList(),
+            finalParts.Count > 1,
+            tune.File.Sample);
+
+        return (summary, finalParts.Count + scoreCount);
     }
 
-    private void Write(string output, string relative, string html)
+    private static IEnumerable<IReadOnlyList<EngravedPartState>> ScoreCombinations(IReadOnlyList<EngravedPartState> parts, int maxSize)
+    {
+        var limit = Math.Min(maxSize, parts.Count);
+        var current = new List<EngravedPartState>(limit);
+        for (var size = 2; size <= limit; size++)
+        {
+            foreach (var combo in Choose(0, size))
+                yield return combo;
+        }
+
+        IEnumerable<IReadOnlyList<EngravedPartState>> Choose(int start, int remaining)
+        {
+            if (remaining == 0)
+            {
+                yield return current.ToArray();
+                yield break;
+            }
+            for (var i = start; i <= parts.Count - remaining; i++)
+            {
+                current.Add(parts[i]);
+                foreach (var next in Choose(i + 1, remaining - 1))
+                    yield return next;
+                current.RemoveAt(current.Count - 1);
+            }
+        }
+    }
+
+    private void Write(string output, string relative, string content)
     {
         var path = Path.Combine(output, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, html, Utf8);
+        File.WriteAllText(path, content, Utf8);
     }
 
     internal static string Slug(string text) => NonWord().Replace(text.ToLowerInvariant(), "-").Trim('-') is { Length: > 0 } s ? s : "part";
@@ -331,7 +544,6 @@ internal sealed partial class Builder(BuildOptions options, IEngraver engraver, 
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(from, file);
-            // A skipped file goes with its precompressed copies (index.html.br, index.html.gz), which a host would serve instead.
             if (skip is not null && skip.Any(s => relative == s || relative.StartsWith(s + ".", StringComparison.Ordinal))) continue;
             var target = Path.Combine(to, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);

@@ -1,0 +1,295 @@
+/* Sheet viewer, multi-voice tune player dock, playheads & print rules */
+
+/* Sheet viewer */
+.m-sheetviewer__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.m-sheetviewer__note { margin: 0 0 var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-tint); color: var(--ink); font-size: 14px; }
+.m-sheet__col { display: flex; flex-direction: column; gap: var(--space-5); flex: 1 1 0; min-width: 0; }
+.m-sheet__page { margin: 0; }
+.m-sheet__page > svg { display: block; width: 100%; height: auto; }
+.m-sheet__page > svg.kt-music--phone { display: none; }
+@media (max-width: 600px) {
+  .m-sheet__page > svg.kt-music--desktop { display: none; }
+  .m-sheet__page > svg.kt-music--phone { display: block; }
+}
+.m-sheet--plain svg g.verse { display: none; }
+.m-sheet--dim svg.kt-music { filter: brightness(0.86); }
+
+/* Dim paper is offered only in dark mode */
+:root[data-theme="light"] .m-sheet--dim svg.kt-music { filter: none; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .m-sheet--dim svg.kt-music { filter: none; }
+}
+.m-dim-toggle { display: none; }
+:root[data-theme="dark"] .m-dim-toggle { display: inline-flex; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .m-dim-toggle { display: inline-flex; } }
+
+/* Play button */
+.m-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--play-md);
+  height: var(--play-md);
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: var(--primary);
+  color: var(--on-primary);
+  cursor: pointer;
+  flex: none;
+}
+.m-play:disabled { opacity: 0.5; cursor: not-allowed; }
+.m-play svg { width: 22px; height: 22px; fill: currentColor; }
+
+/* Tune player dock: deep Earl of St. Andrews tartan navy bar pinned at bottom */
+:root { --tunedock-h: 76px; --dock-offset: 0px; }
+.m-tunedock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--dock-offset);
+  z-index: 35;
+  background: var(--dock-bg);
+  color: var(--dock-ink);
+  box-shadow: var(--shadow-float);
+}
+.m-tunedock__inner {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 10px max(var(--space-4), env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+}
+html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--dock-offset) + 16px); }
+
+.m-tunedock .m-mini__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.m-tunedock .m-mini__text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.m-tunedock .m-mini__title {
+  font-weight: 700;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-tunedock .m-mini__time {
+  font-size: 13px;
+  color: var(--dock-muted);
+  font-variant-numeric: tabular-nums;
+}
+.m-tunedock[data-leading] .m-mini__time {
+  color: var(--dock-ink);
+  font-weight: 700;
+}
+.m-tunedock__follow { flex: none; padding: 0 var(--space-3); font-size: 14px; }
+
+/* Bar controls & Player Settings panel */
+.m-tunedock__panel { display: none; }
+.m-tunedock__panel[data-open="true"] { display: block; }
+.m-tunedock__tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin-bottom: var(--space-3); }
+.m-tunedock__tools[hidden] { display: none; }
+.m-tunedock__field { display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; color: var(--ink-muted); }
+.m-tunedock__field input[type="number"] { width: 5em; font-variant-numeric: tabular-nums; }
+.m-tunedock input[type="range"] { width: 200px; max-width: 100%; min-height: var(--touch-min); accent-color: var(--primary); }
+.m-tunedock input[type="number"], .m-tunedock select {
+  height: var(--touch-min);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+}
+.m-tunedock__check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); font-size: 15px; color: var(--ink); cursor: pointer; }
+.m-tunedock__check input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.m-tunedock__check.m-dim-toggle { display: none; }
+:root[data-theme="dark"] .m-tunedock__check.m-dim-toggle { display: flex; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .m-tunedock__check.m-dim-toggle { display: flex; } }
+
+.m-tunedock__volumes { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.m-tunedock__volumes[hidden], .m-tunedock__field[hidden] { display: none; }
+.m-tunedock__panel .m-settings__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 var(--space-2); }
+.m-tunedock__panel .m-settings__head .m-panel__title { margin: 0; }
+.m-tunedock__panel .m-label { margin: 0 0 var(--space-1); }
+.m-settings__group + .m-settings__group,
+.m-settings__group--tempo + .m-settings__more .m-settings__group:first-child {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.m-settings__body { display: flex; flex-direction: column; }
+.m-settings__body > .m-settings__group:first-child { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.m-settings__group--screen:not(:has([data-keep-awake]:not([hidden]))) { display: none; }
+.m-settings__more > .m-hint { margin-top: var(--space-3); font-size: 13px; color: var(--ink-muted); }
+
+.m-tunedock__stack { display: flex; flex-direction: column; gap: var(--space-2); }
+.m-tunedock__along-options { margin: 0; padding: 0; border: 0; }
+.m-tunedock__along-options .m-tunedock__check { flex-wrap: wrap; }
+.m-tunedock__along-options .m-hint { flex-basis: 100%; margin-left: calc(18px + var(--space-2)); font-size: 13px; color: var(--ink-muted); }
+.m-tunedock__swatch { display: inline-block; flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; }
+.m-tunedock__swatch.kt-part-1 { background: var(--part-1); }
+.m-tunedock__swatch.kt-part-2 { background: var(--part-2); }
+.m-tunedock__swatch.kt-part-3 { background: var(--part-3); }
+.m-tunedock__swatch.kt-part-4 { background: var(--part-4); }
+
+.m-tunedock__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.m-tunedock__pair select, .m-tunedock__stack select { width: 100%; }
+.m-tunedock__field--tempo { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-3); }
+.m-tunedock__field--tempo > label { grid-column: 1 / -1; }
+.m-tunedock__field--tempo input[type="range"] { width: 100%; }
+.m-tunedock__panel .m-tunedock__tools { gap: var(--space-3); margin-bottom: var(--space-2); }
+.m-tunedock__panel .m-tunedock__tools .m-tunedock__field:not(.m-tunedock__field--tempo) { flex: 1 1 0; min-width: 0; }
+.m-tunedock__panel .m-tunedock__tools select { width: 100%; }
+.m-tunedock__chip, .m-tunedock__gear, .m-tunedock__fullscreen { flex: none; }
+.m-tunedock__fullscreen[hidden] { display: none; }
+.m-tunedock__fullscreen .m-icon + .m-icon,
+.m-tunedock__fullscreen[aria-pressed="true"] .m-icon:first-child { display: none; }
+.m-tunedock__fullscreen[aria-pressed="true"] .m-icon + .m-icon { display: block; }
+.m-tunedock__gear-label { display: none; }
+.m-scrim, .m-sheetpop__grip { display: none; }
+
+@media (max-width: 1099.98px) {
+  .m-tunedock__gear, .m-tunedock__fullscreen { width: var(--touch-min); padding: 0; border-radius: var(--radius-pill); }
+  .m-tunedock__panel {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    z-index: 60;
+    width: min(100%, 560px);
+    transform: translateX(-50%);
+    max-height: 86vh;
+    max-height: 86dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+    background: var(--surface);
+    color: var(--ink);
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-float);
+  }
+  .m-tunedock__panel[data-open="true"] ~ .m-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .m-tunedock__panel[data-open="true"] > .m-sheetpop__grip {
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 0 auto var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--border-control);
+  }
+  .m-tunedock__panel .m-settings__head--pop { display: none; }
+}
+
+@media (min-width: 1100px) {
+  .m-tunedock__chip,
+  .m-tunedock__panel > .m-sheetpop__grip,
+  .m-tunedock__panel .m-settings__head--sheet,
+  .m-tunedock__panel .m-settings__group--tempo > .m-label { display: none; }
+  .m-tunedock .m-mini__text { flex: 0 0 auto; min-width: 120px; }
+  .m-tunedock__panel, .m-tunedock__panel[data-open="true"] { display: contents; }
+  .m-tunedock__panel .m-settings__group--tempo {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .m-tunedock__panel .m-tunedock__tools { flex-wrap: nowrap; align-items: center; gap: var(--space-3); margin: 0; }
+  .m-tunedock__panel .m-tunedock__tools .m-tunedock__field:not(.m-tunedock__field--tempo) { flex: none; flex-direction: row; align-items: center; gap: var(--space-2); }
+  .m-tunedock__panel .m-tunedock__tools select { width: auto; height: 36px; }
+  .m-tunedock__panel .m-settings__group--tempo .m-tunedock__field,
+  .m-tunedock__panel .m-settings__group--tempo .m-tunedock__check { color: var(--dock-ink); }
+  .m-tunedock__field--tempo { display: flex; flex-direction: row; align-items: center; gap: var(--space-2); }
+  .m-tunedock__field--tempo input[type="number"] { height: 36px; }
+  .m-tunedock__field--tempo input[type="range"] { width: 96px; min-height: 36px; }
+  .m-settings__more {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 18px);
+    z-index: 60;
+    width: 420px;
+    max-width: calc(100vw - 2 * var(--space-4));
+    max-height: calc(100vh - var(--tunedock-h) - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-4);
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-float);
+  }
+  .m-tunedock__panel[data-open="true"] .m-settings__more { display: block; }
+  .m-tunedock__gear { padding: 0 var(--space-3); }
+  .m-tunedock__gear-label { display: inline; }
+}
+
+/* Count-in beat ring */
+.m-tunedock .m-play { transition: box-shadow 0.12s ease-out; }
+.m-tunedock .m-play.kt-beat { box-shadow: 0 0 0 5px var(--focus); }
+.m-tunedock .m-play.kt-beat[data-accent="true"] { box-shadow: 0 0 0 9px var(--focus); }
+@media (prefers-reduced-motion: reduce) { .m-tunedock .m-play { transition: none; } }
+
+@media (max-width: 599.98px) {
+  :root { --dock-offset: max(var(--space-2), calc(env(safe-area-inset-bottom) - var(--space-2))); }
+  .m-tunedock {
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .m-tunedock__inner { padding: 10px var(--space-3) 12px; }
+  .m-tunedock__chip { display: none; }
+  .m-tunedock__follow { padding: 0 var(--space-2); }
+  .m-tunedock:has([data-tune-follow]:not([hidden])) .m-mini__title { display: none; }
+  .m-tunedock:has([data-tune-follow][aria-pressed="false"]:not([hidden])) .m-mini__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .m-tunedock:has([data-tune-follow][aria-pressed="false"]:not([hidden])) .m-tunedock__follow { margin-left: auto; }
+}
+
+/* Playing note highlights & per-staff playheads */
+.m-sheet svg .kt-note-playing.kt-part-1 :not(.verse):not(.verse *), .m-sheet svg .kt-note-playing.kt-part-1:not(.verse) { fill: var(--part-1); stroke: var(--part-1); stroke-width: 25px; }
+.m-sheet svg .kt-note-playing.kt-part-2 :not(.verse):not(.verse *), .m-sheet svg .kt-note-playing.kt-part-2:not(.verse) { fill: var(--part-2); stroke: var(--part-2); stroke-width: 25px; }
+.m-sheet svg .kt-note-playing.kt-part-3 :not(.verse):not(.verse *), .m-sheet svg .kt-note-playing.kt-part-3:not(.verse) { fill: var(--part-3); stroke: var(--part-3); stroke-width: 25px; }
+.m-sheet svg .kt-note-playing.kt-part-4 :not(.verse):not(.verse *), .m-sheet svg .kt-note-playing.kt-part-4:not(.verse) { fill: var(--part-4); stroke: var(--part-4); stroke-width: 25px; }
+
+.m-sheet svg .kt-playhead { stroke: none !important; stroke-width: 0 !important; pointer-events: none; }
+.m-sheet svg .kt-playhead.kt-part-1 { fill: color-mix(in srgb, var(--part-1) 18%, transparent); }
+.m-sheet svg .kt-playhead.kt-part-2 { fill: color-mix(in srgb, var(--part-2) 18%, transparent); }
+.m-sheet svg .kt-playhead.kt-part-3 { fill: color-mix(in srgb, var(--part-3) 18%, transparent); }
+.m-sheet svg .kt-playhead.kt-part-4 { fill: color-mix(in srgb, var(--part-4) 18%, transparent); }
+
+[data-keep-awake][hidden] { display: none; }
+
+/* Printing local tunes/scores from the SPA */
+.site-print { display: none; }
+@media print {
+  .m-tunedock { display: none !important; }
+  body.site-printing > :not(.site-print) { display: none !important; }
+  body.site-printing .site-print { display: block; }
+  .site-print__page { break-after: page; }
+  .site-print__page svg { width: 100%; height: auto; }
+}

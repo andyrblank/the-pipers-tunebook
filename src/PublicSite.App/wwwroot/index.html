@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Piper's Tunebook</title>
+  <meta name="description" content="Bagpipe sheet music with the melody note names written above each note, a multi-part player that follows the music, and local .bww / .bwwm opening." />
+  <base href="/" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/folio.css" />
+  <link rel="stylesheet" href="css/tune.css" />
+  <script>
+    (function () {
+      try {
+        var redirect = sessionStorage.getItem('pt:redirect');
+        if (redirect) {
+          sessionStorage.removeItem('pt:redirect');
+          history.replaceState(null, '', redirect);
+        }
+      } catch (e) {}
+      try {
+        var theme = localStorage.getItem('pt:theme');
+        if (theme === 'dark' || theme === 'light') {
+          document.documentElement.setAttribute('data-theme', theme);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="app">
+    <div class="folio-tartan-bar" aria-hidden="true"></div>
+    <div class="folio-boot">
+      <div class="folio-boot__card">
+        <div class="folio-crest" aria-hidden="true">PT</div>
+        <h1 class="folio-boot__title">The Piper's Tunebook</h1>
+        <p class="folio-boot__status">Opening the tunebook…</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="blazor-error-ui" role="alert">
+    Something went wrong loading the tunebook.
+    <a href="." class="reload">Reload</a>
+    <button type="button" class="dismiss" aria-label="Dismiss">×</button>
+  </div>
+
+  <noscript>
+    <div class="folio-noscript">
+      <p>The Piper's Tunebook runs in your browser and requires JavaScript and WebAssembly to view tunes and play music.</p>
+    </div>
+  </noscript>
+
+  <script src="_framework/blazor.webassembly.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "strict": false,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "moduleDetection": "legacy",
+    "rootDir": "src/PublicSite.App/Client",
+    "outDir": "src/PublicSite.App/wwwroot/js",
+    "noEmitOnError": true
+  },
+  "include": [
+    "src/PublicSite.App/Client/**/*.ts"
+  ]
+}

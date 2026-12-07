@@ -2,22 +2,23 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace PublicSite.SiteBuilder;
 
 /// <summary>
-/// The preview server (<c>site-builder serve</c>): the built site as static files on 127.0.0.1. It sends the types the Open
-/// page needs (<c>.mjs</c> as JavaScript, <c>.wasm</c> as WebAssembly: browsers refuse module scripts and streaming
-/// compilation without them), and <c>application/octet-stream</c> for anything it does not know, such as Verovio's and
-/// .NET's <c>.dat</c> files. Pages are never cached, so an edit shows on reload.
+/// The preview server (<c>site-builder serve</c>): serves the built Blazor WebAssembly SPA on 127.0.0.1 with proper
+/// MIME types (<c>.mjs</c>, <c>.wasm</c>, <c>.bww</c>, <c>.bwwm</c>) and SPA route fallback to <c>index.html</c>.
 /// </summary>
 internal sealed class StaticServer : IAsyncDisposable
 {
+    private static readonly string[] AssetPrefixes = ["/data/", "/verovio/", "/_framework/", "/css/", "/js/", "/fonts/", "/audio/"];
+
     private readonly WebApplication _app;
 
     private StaticServer(WebApplication app, Uri address)
@@ -47,6 +48,7 @@ internal sealed class StaticServer : IAsyncDisposable
         types.Mappings[".json"] = "application/json";
         types.Mappings[".svg"] = "image/svg+xml";
         types.Mappings[".bww"] = "text/plain; charset=utf-8";
+        types.Mappings[".bwwm"] = "application/xml; charset=utf-8";
         var files = new PhysicalFileProvider(root);
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
         app.UseStaticFiles(new StaticFileOptions
@@ -56,6 +58,26 @@ internal sealed class StaticServer : IAsyncDisposable
             ServeUnknownFileTypes = true,
             DefaultContentType = "application/octet-stream",
             OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+        });
+
+        app.Run(async context =>
+        {
+            if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            {
+                var path = context.Request.Path.Value ?? "/";
+                var isAssetPath = AssetPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    || Path.HasExtension(path);
+                var indexPath = Path.Combine(root, "index.html");
+                if (!isAssetPath && File.Exists(indexPath))
+                {
+                    context.Response.Headers.CacheControl = "no-cache";
+                    context.Response.ContentType = "text/html; charset=utf-8";
+                    await context.Response.SendFileAsync(indexPath);
+                    return;
+                }
+            }
+
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
         });
 
         await app.StartAsync();

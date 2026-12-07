@@ -1,23 +1,23 @@
 The Piper's Tunebook: third-party parts and their licences
 ========================================================================================================================
 
-The site's code (src/, tests/, tools/, web/js/, web/css/) is MIT-licensed (see LICENSE). The parts below keep their own
-licences.
+The site's code (src/, tests/) is MIT-licensed (see LICENSE). The third-party components below keep their own licences.
 
 Tunes (tunes/, samples/)
-  Each tune's licence is in its tune.json and on its page (CC0 1.0 or CC BY 4.0). The samples are CC0.
+  Sample fixtures in samples/ are CC0 1.0. Tunes in tunes/ are shared free in good faith under the site's disclaimer.
 
 Verovio 6.4.1 (https://www.verovio.org/), GNU Lesser General Public License v3.0
-  The Open page ships Verovio's WebAssembly build (verovio-module.mjs, verovio.mjs) unmodified, as separate, replaceable
-  files in open/verovio/, with its licence texts (VEROVIO-COPYING.txt, VEROVIO-COPYING.LESSER.txt) and a pointer to its
-  source. The sheets on the tune pages are engraved by Verovio at build time; the SVG contains glyphs from its Leipzig
-  font (SIL Open Font License 1.1).
+  Client-side engraving ships Verovio's WebAssembly build (verovio-module.mjs, verovio.mjs) unmodified as separate,
+  replaceable files in verovio/, with its licence texts (VEROVIO-COPYING.txt, VEROVIO-COPYING.LESSER.txt) and source
+  pointer. Pre-built catalog SVGs are engraved by Verovio at build time; glyphs come from its Leipzig font
+  (SIL Open Font License 1.1).
 
-bww-render (https://github.com/ -- not yet published), MIT
-  Parses, letters and writes MEI for every tune; its WebAssembly build is in open/_framework/ with the .NET runtime
-  (MIT, (c) .NET Foundation and Contributors).
+bww-render (MIT)
+  Parses, letters, checks multi-part compatibility, reads/writes BWWM, and generates MEI; compiled into the Blazor
+  WebAssembly bundle under _framework/ alongside the .NET runtime (MIT, (c) .NET Foundation and Contributors).
 
-Fonts (web/fonts): Archivo and Atkinson Hyperlegible, SIL Open Font License 1.1; licence texts alongside.
+Fonts (src/PublicSite.App/wwwroot/fonts): Archivo and Atkinson Hyperlegible, SIL Open Font License 1.1; licence texts
+  alongside.
 
-Bagpipe chanter samples (web/audio/bagpipe): IowaSpaceWizard, "Great Highland bagpipe samples" on Freesound
-  (https://freesound.org/people/IowaSpaceWizard/packs/29644/), CC0 1.0.
+Bagpipe chanter samples (src/PublicSite.App/wwwroot/audio/bagpipe): IowaSpaceWizard, "Great Highland bagpipe samples"
+  on Freesound (https://freesound.org/people/IowaSpaceWizard/packs/29644/), CC0 1.0.
