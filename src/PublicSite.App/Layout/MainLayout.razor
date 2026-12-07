@@ -68,7 +68,7 @@
                 @_disclaimer
                 @if (!string.IsNullOrWhiteSpace(_contact))
                 {
-                    <text> </text>
+                    @(" ")
                     @if (_contact.Contains('@', StringComparison.Ordinal) && !_contact.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     {
                         <a href="mailto:@_contact">@_contact</a>
