@@ -8,20 +8,7 @@
     <div class="folio-tartan-bar" aria-hidden="true"></div>
     <header class="folio-header" @onkeydown="HandleKeyDown">
         <div class="folio-header__inner">
-            <a class="folio-brand" href="">
-                <span class="folio-crest" aria-hidden="true">PT</span>
-                <span class="folio-brand__title">The Piper's Tunebook</span>
-            </a>
-
-            <div class="folio-header__actions">
-                <nav class="folio-nav" aria-label="Site">
-                    <NavLink class="folio-nav__link" href="" Match="NavLinkMatch.All">Tunes</NavLink>
-                    <NavLink class="folio-nav__link" href="open">Open .bww / .bwwm</NavLink>
-                    <NavLink class="folio-nav__link" href="letters">The letters</NavLink>
-                </nav>
-                <button type="button" class="folio-theme-btn" @onclick="ToggleThemeAsync" aria-label="Switch color theme">
-                    @(Prefs.Theme == "dark" ? "Day" : "Night")
-                </button>
+            <div class="folio-header__start">
                 <button type="button"
                         class="folio-menu-btn"
                         aria-label="@(_menuOpen ? "Close menu" : "Open menu")"
@@ -43,6 +30,21 @@
                             <line x1="4" y1="18" x2="20" y2="18" />
                         </svg>
                     }
+                </button>
+                <a class="folio-brand" href="">
+                    <span class="folio-crest" aria-hidden="true">PT</span>
+                    <span class="folio-brand__title">The Piper's Tunebook</span>
+                </a>
+            </div>
+
+            <div class="folio-header__actions">
+                <nav class="folio-nav" aria-label="Site">
+                    <NavLink class="folio-nav__link" href="" Match="NavLinkMatch.All">Tunes</NavLink>
+                    <NavLink class="folio-nav__link" href="open">Open .bww / .bwwm</NavLink>
+                    <NavLink class="folio-nav__link" href="letters">The letters</NavLink>
+                </nav>
+                <button type="button" class="folio-theme-btn" @onclick="ToggleThemeAsync" aria-label="Switch color theme">
+                    @(Prefs.Theme == "dark" ? "Day" : "Night")
                 </button>
             </div>
         </div>

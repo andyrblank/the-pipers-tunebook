@@ -84,6 +84,12 @@ h1:focus, main:focus { outline: none; }
   justify-content: space-between;
   gap: var(--space-3);
 }
+.folio-header__start {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
 .folio-brand {
   display: inline-flex;
   align-items: center;
@@ -91,6 +97,7 @@ h1:focus, main:focus { outline: none; }
   text-decoration: none;
   color: var(--ink);
   min-height: var(--touch-min);
+  min-width: 0;
 }
 .folio-crest {
   width: 34px;
@@ -688,6 +695,7 @@ h1:focus, main:focus { outline: none; }
 
 @media (max-width: 720px) {
   .folio-header__inner { flex-wrap: nowrap; gap: var(--space-2); }
+  .folio-brand__title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .folio-nav { display: none; }
   .folio-header__actions { gap: var(--space-2); flex: none; }
   .folio-menu-btn { display: inline-flex; }
