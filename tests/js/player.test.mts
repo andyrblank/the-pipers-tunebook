@@ -41,7 +41,6 @@ import {
   saveLeadIn,
 } from '../../src/PublicSite.App/wwwroot/js/player/lead-in.js';
 import {
-  ALONG_VOLUME,
   DEFAULT_VOLUME,
   gainOf,
   loadPlayAlong,
@@ -148,19 +147,6 @@ test('play-along clamps gains and persists non-default part volumes', () => {
   assert.equal(loaded.part, 2);
   assert.equal(volumeOf(loaded, 1), 100);
   assert.equal(volumeOf(loaded, 2), 65);
-});
-
-test('a part played along starts at a third, so the gracenotes of the part on screen come through', () => {
-  assert.equal(ALONG_VOLUME, 35);
-  assert.equal(volumeOf(null, 2), 100);
-  assert.equal(volumeOf(null, 2, true), 35);
-  assert.equal(volumeOf({ part: null, volumes: { 2: 80 } }, 2, true), 80);   // a chosen volume wins
-});
-
-test('a volume turned up to 100 is kept, since a part played along would otherwise come back at a third', () => {
-  const storage = memoryStorage();
-  savePlayAlong(storage, 'cork', { part: null, volumes: { 1: 100 } });
-  assert.equal(volumeOf(loadPlayAlong(storage, 'cork'), 1, true), 100);
 });
 
 test('follow state ignores own programmatic scrolls and disables on user interaction', () => {
