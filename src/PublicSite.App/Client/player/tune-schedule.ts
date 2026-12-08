@@ -138,6 +138,34 @@ export class VoiceMismatchError extends Error {}
 
 const BEAT_EPSILON = 0.001;
 
+/** How many times each note has been played up to and including each event, over the source's whole timeline. */
+const passCache = new WeakMap<TimelineEvent[], Map<TimelineEvent, number>>();
+function passOf(events: TimelineEvent[], event: TimelineEvent): number {
+  let passes = passCache.get(events);
+  if (!passes) {
+    passes = new Map();
+    const seen = new Map<string, number>();
+    for (const e of events) {
+      const pass = (seen.get(e.id) ?? 0) + 1;
+      seen.set(e.id, pass);
+      passes.set(e, pass);
+    }
+    passCache.set(events, passes);
+  }
+  return passes.get(event) ?? 1;
+}
+
+/**
+ * A note's desktop and phone ids in a stacked score. A score with the repeats written out has a copy of the note for
+ * each pass (n12x1, n12x2), so the ids of the copy played on this pass come too; only one of the two pairs exists.
+ */
+function scoreIds(source: TimelineSource, e: TimelineEvent): string[] {
+  const id = `s${source.sourceId}${e.id}`;
+  const copy = `${id}x${passOf(source.timeline.events, e)}`;
+  return [`k-${id}`, `kp-${id}`, `k-${copy}`, `kp-${copy}`];
+}
+
+
 function checkVoices(voices: Voice[]): void {
   if (voices.length === 0) throw new VoiceMismatchError('There is nothing to play');
   const first = voices[0].sources;
@@ -167,7 +195,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
     for (const e of list) {
       const time = offset + (e.b - startBeat) * spb;
       const elementIds = source.score
-        ? [`k-s${source.sourceId}${e.id}`, `kp-s${source.sourceId}${e.id}`]
+        ? scoreIds(source, e)
         : [`m${source.sourceId}-${e.id}`, `m${source.sourceId}p-${e.id}`];
       events.push({
         time,

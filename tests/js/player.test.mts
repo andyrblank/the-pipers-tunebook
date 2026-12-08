@@ -87,7 +87,15 @@ test('tune-schedule builds multi-voice schedule, handles bars, and rejects misma
   ]);
   assert.equal(multi.voices, 2);
   assert.equal(multi.events.length, 8);
-  assert.deepEqual(multi.events[0].elementIds, ['k-s1n1', 'kp-s1n1']);
+  assert.deepEqual(multi.events[0].elementIds, ['k-s1n1', 'kp-s1n1', 'k-s1n1x1', 'kp-s1n1x1']);
+
+  // A score with the repeats written out names each pass's copy of a note: n1x1, then n1x2.
+  const repeated: TimelineData = {
+    totalBeats: 2,
+    events: [{ id: 'n1', p: 'LA', b: 0, d: 1, m: 1 }, { id: 'n1', p: 'LA', b: 1, d: 1, m: 1 }],
+  };
+  const passes = buildSchedule([{ sourceId: 3, tempo: 60, score: true, timeline: repeated }]);
+  assert.deepEqual(passes.events.map((e) => e.elementIds.slice(2)), [['k-s3n1x1', 'kp-s3n1x1'], ['k-s3n1x2', 'kp-s3n1x2']]);
 
   assert.throws(
     () =>
