@@ -1,0 +1,16 @@
+{
+  "title": "The Bluebells of Scotland",
+  "type": "4/4 March",
+  "composer": "Traditional · setting by ladypiper47 (ViperPiper's Bagpipe Tunes)",
+  "melody": "Traditional Scottish song, first published around 1800.",
+  "setting": {
+    "by": "ladypiper47, posted 4 July 2004 in the \"Public Domain Tunes\" forum of ViperPiper's Bagpipe Tunes (melody, seconds and thirds)",
+    "licence": "No licence stated; shared in good faith as a public-domain tune (owner approval 2026-12-08, see docs/tune-rights.md)",
+    "source": "https://www.therealviperpiper.com/viewtopic.php?f=6&t=677 (melody), t=678 (seconds), t=679 (thirds)"
+  },
+  "parts": [
+    { "name": "Melody", "bww": ["bluebells-of-scotland-melody.bww"] },
+    { "name": "Seconds", "bww": ["bluebells-of-scotland-seconds.bww"] },
+    { "name": "Thirds", "bww": ["bluebells-of-scotland-thirds.bww"] }
+  ]
+}
