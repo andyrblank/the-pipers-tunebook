@@ -763,7 +763,8 @@ class TunePlayerController {
 
   playSchedule(ctx: AudioContext, schedule: PlaybackRun['schedule']): void {
     const lead = schedule.lead;
-    const playStart = ctx.currentTime + LEAD_IN;
+    // Gracenotes come before their beat: a first note's must not start before the audio clock does.
+    const playStart = ctx.currentTime + LEAD_IN + Math.max(0, (schedule.pickup ?? 0) - lead.total);
     const t0 = playStart + lead.total;
     const end = t0 + schedule.duration;
     const out = ctx.createGain();

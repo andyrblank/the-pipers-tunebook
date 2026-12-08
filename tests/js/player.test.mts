@@ -107,6 +107,37 @@ test('tune-schedule builds multi-voice schedule, handles bars, and rejects misma
   );
 });
 
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+const one = (events: TimelineData['events']): TimelineData => ({ totalBeats: events.at(-1)!.b + events.at(-1)!.d, events });
+
+test('gracenotes take 45 ms each from the note before, so the melody note lands on the beat', () => {
+  const r = buildSchedule([{ sourceId: 1, tempo: 60, timeline: one([
+    { id: 'n0', p: 'LA', b: 0, d: 2, m: 1 }, { id: 'n1', p: 'D', b: 2, d: 1, m: 1, g: ['LG', 'D', 'C'] }]) }]);
+  const steps = r.events[1].steps;
+  near(steps[0].at, 1.865); near(steps[1].at, 1.91); near(steps[2].at, 1.955); near(steps[3].at, 2);
+});
+
+test('parts with different embellishments play their melody notes together', () => {
+  const part = (id: number, p: string, g: string[]) => ({ sources: [{ sourceId: id, tempo: 60, timeline: one([
+    { id: 'n0', p: 'LA', b: 0, d: 1, m: 1 }, { id: 'n1', p, b: 1, d: 1, m: 1, g }]) }] });
+  const r = buildVoiceSchedule([part(1, 'D', ['HG', 'D', 'LG']), part(2, 'F', ['E']), part(3, 'HA', [])]);
+  const lands = r.events.filter((e) => e.id === 'n1').map((e) => e.steps.at(-1)!.at);
+  assert.equal(lands.length, 3);
+  for (const at of lands) near(at, 1);
+});
+
+test('gracenotes take at most half of a short note before them', () => {
+  const r = buildSchedule([{ sourceId: 1, tempo: 60, timeline: one([
+    { id: 'n0', p: 'LA', b: 0, d: 0.1, m: 1 }, { id: 'n1', p: 'D', b: 0.1, d: 1, m: 1, g: ['LG', 'D', 'C'] }]) }]);
+  near(r.events[1].steps[0].at, 0.05); near(r.events[1].steps[3].at, 0.1);
+});
+
+test("a first note's gracenotes come before beat 0 and the schedule says how long before", () => {
+  const r = buildSchedule([{ sourceId: 1, tempo: 60, timeline: one([{ id: 'n1', p: 'D', b: 0, d: 1, m: 1, g: ['LG', 'D', 'C'] }]) }]);
+  near(r.pickup, 0.135);
+  near(r.events[0].steps[0].at, -0.135);
+});
+
 test('playhead geometry clamps band within staff and transforms bounding boxes', () => {
   const rect = playheadRect({ x: 50, y: 20, width: 10, height: 15 }, { x: 40, y: 10, width: 300, height: 80 }, 60);
   assert.deepEqual(rect, { x: 40, y: 10, width: 80, height: 80 });

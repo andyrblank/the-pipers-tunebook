@@ -96,18 +96,27 @@ function loopRun(events: TimelineEvent[], fromBar: number, toBar: number): Timel
   return run;
 }
 
-function stepsFor(event: TimelineEvent, at: number, graceSeconds: number, lowAHz: number): { at: number; hz: number; note: string }[] {
+/**
+ * The pitch steps of one note. Its gracenotes come before the beat, taking their time from the end of the note before, so
+ * the melody note lands on the beat in every part however it is embellished. They take graceSeconds each, but never more
+ * than room (half the time since the note before) all together.
+ */
+function stepsFor(event: TimelineEvent, at: number, graceSeconds: number, lowAHz: number, room: number): { at: number; hz: number; note: string }[] {
   if (event.tie) return [];
-  const steps: { at: number; hz: number; note: string }[] = [];
-  let t = at;
+  const graces: { g: string; hz: number }[] = [];
   for (const g of event.g ?? []) {
     const hz = pitchHz(g, lowAHz);
-    if (hz === null) continue;
+    if (hz !== null) graces.push({ g, hz });
+  }
+  const gap = graces.length > 0 ? Math.min(graceSeconds, room / graces.length) : 0;
+  const steps: { at: number; hz: number; note: string }[] = [];
+  let t = at - graces.length * gap;
+  for (const { g, hz } of graces) {
     steps.push({ at: t, hz, note: g });
-    t += graceSeconds;
+    t += gap;
   }
   const hz = pitchHz(event.p, lowAHz);
-  if (hz !== null) steps.push({ at: t, hz, note: event.p });
+  if (hz !== null) steps.push({ at, hz, note: event.p });
   return steps;
 }
 
@@ -135,6 +144,13 @@ export function buildLeadIn(options: LeadInOptions = {}): LeadIn {
 }
 
 export class VoiceMismatchError extends Error {}
+
+/** How long before beat 0 the first gracenotes start, in seconds (0 when nothing does). */
+function pickupOf(events: { steps: { at: number }[] }[]): number {
+  let earliest = 0;
+  for (const e of events) for (const step of e.steps) earliest = Math.min(earliest, step.at);
+  return -earliest;
+}
 
 const BEAT_EPSILON = 0.001;
 
@@ -192,8 +208,11 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
   const leadFor = (source: TimelineSource) => buildLeadIn({ ...(options.leadIn ?? {}), meter: source.meter, tempo: source.tempo, tempoPercent: options.tempoPercent ?? 100 });
 
   const place = (voice: number, source: TimelineSource, list: TimelineEvent[], startBeat: number, offset: number, spb: number, fallbackOrder?: number) => {
+    let previous = Number.NEGATIVE_INFINITY;
     for (const e of list) {
       const time = offset + (e.b - startBeat) * spb;
+      const room = (time - previous) / 2;
+      previous = time;
       const elementIds = source.score
         ? scoreIds(source, e)
         : [`m${source.sourceId}-${e.id}`, `m${source.sourceId}p-${e.id}`];
@@ -205,7 +224,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
         id: e.id,
         bar: Number.isInteger(e.m) ? e.m! : null,
         tie: !!e.tie,
-        steps: stepsFor(e, time, grace, lowAHz),
+        steps: stepsFor(e, time, grace, lowAHz, room),
         elementIds,
       });
     }
@@ -230,7 +249,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
         for (let pass = 0; pass < repeat; pass++) place(v, mine, list, startBeat, pass * passSeconds, spb, voice.partOrder);
       });
       events.sort((x, y) => x.time - y.time);
-      return { events, duration: passSeconds * repeat, loopApplied, voices: voices.length, lead: leadFor(source) };
+      return { events, duration: passSeconds * repeat, loopApplied, voices: voices.length, lead: leadFor(source), pickup: pickupOf(events) };
     }
   }
 
@@ -242,7 +261,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
     if (index < lead.length - 1) clock += SET_GAP_BEATS * spb;
   });
   events.sort((x, y) => x.time - y.time);
-  return { events, duration: clock, loopApplied, voices: voices.length, lead: leadFor(lead[0]) };
+  return { events, duration: clock, loopApplied, voices: voices.length, lead: leadFor(lead[0]), pickup: pickupOf(events) };
 }
 
 export function buildSchedule(sources: TimelineSource[], options: ScheduleOptions = {}) {
