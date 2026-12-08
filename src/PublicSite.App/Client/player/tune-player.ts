@@ -599,9 +599,8 @@ class TunePlayerController {
     for (const input of inputs) {
       const id = Number(input.dataset.tuneVolume);
       byId.set(id, input);
-      const val = this.volumes[id] ?? volumeOf(stored, id);
-      this.volumes[id] = val;
-      input.value = String(val);
+      // A default is shown, not saved: which part is on screen decides it, and that changes.
+      input.value = String(this.volumes[id] ?? volumeOf(stored, id, id !== this.partId));
       const field = input.closest<HTMLElement>('[data-tune-volume-field]');
       if (field) field.hidden = !selected.has(id);
       input.oninput = () => {
