@@ -12,7 +12,16 @@ public sealed class DockPlayerConfigDto
     public List<DockSourceDto> Sources { get; set; } = [];
     public List<DockAlongPartDto> PlayAlong { get; set; } = [];
     public List<int> AlongIds { get; set; } = [];
-    public Dictionary<string, string> SampleUrls { get; set; } = [];
+    public List<DockSoundPackDto> SoundPacks { get; set; } = [];
+}
+
+public sealed class DockSoundPackDto
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string CreditHtml { get; set; } = "";
+    public Dictionary<string, string> Files { get; set; } = [];
 }
 
 public sealed class DockSourceDto

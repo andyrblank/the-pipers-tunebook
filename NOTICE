@@ -19,5 +19,11 @@ bww-render (MIT)
 Fonts (src/PublicSite.App/wwwroot/fonts): Archivo and Atkinson Hyperlegible, SIL Open Font License 1.1; licence texts
   alongside.
 
-Bagpipe chanter samples (src/PublicSite.App/wwwroot/audio/bagpipe): IowaSpaceWizard, "Great Highland bagpipe samples"
-  on Freesound (https://freesound.org/people/IowaSpaceWizard/packs/29644/), CC0 1.0.
+Bagpipe chanter samples (src/PublicSite.App/wwwroot/audio/packs/cc0-chanter): IowaSpaceWizard, "Great Highland bagpipe samples"
+  on Freesound (https://freesound.org/people/IowaSpaceWizard/packs/29644/), CC0 1.0 (normalized, retuned, and looped FLAC).
+
+Highland bagpipe and Walsh smallpipes sound packs (src/PublicSite.App/wwwroot/audio/packs/kcb-ghb and
+  src/PublicSite.App/wwwroot/audio/packs/kcb-smallpipes): sampled chanter and drones created by Kent Brodie
+  (https://celticnationspipeband.com/BMWSOUND/, kent.brodie@gmail.com), used with permission (separate from the MIT
+  code licence). Only Kent Brodie's own SoundFont presets (0 and 1) are included; the legacy third-party SFU preset
+  (109) is excluded.

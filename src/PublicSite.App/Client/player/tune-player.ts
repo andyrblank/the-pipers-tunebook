@@ -11,7 +11,29 @@ import {
   type TimelineData,
   type TimelineSource,
 } from './tune-schedule.js';
-import { loadBagpipeSamplesOrNull, sampleForFrequency, sampleNotesForSchedule, samplesWithin } from './bagpipe-samples.js';
+import {
+  loadSoundPackOrNull,
+  sampleForFrequency,
+  sampleForNote,
+  sampleNotesForSchedule,
+  samplesWithin,
+  type LoadedSample,
+  type LoadedSoundPack,
+} from './bagpipe-samples.js';
+import {
+  DEFAULT_SOUND_PACK_ID,
+  resolveSoundPacks,
+  type ServerSoundPack,
+  type SoundPackDescriptor,
+} from './sound-packs.js';
+import {
+  DEFAULT_PITCH_HZ,
+  PITCH_MAX,
+  PITCH_MIN,
+  loadSoundSettings,
+  presetForPitch,
+  saveSoundSettings,
+} from './sound-settings.js';
 import { AudioUnlock, ensureRunning } from './audio-session.js';
 import { FollowState, followView, isScrollKey, scrollDelta } from './follow.js';
 import { playheadRect, transformBox } from './playhead.js';
@@ -59,7 +81,8 @@ export interface PlayerMountConfig {
   sources: PlayerSourceConfig[];
   playAlong: AlongPartConfig[];
   alongIds: number[];
-  sampleUrls: Record<string, string>;
+  soundPacks?: ServerSoundPack[];
+  sampleUrls?: Record<string, string>;
 }
 
 interface PlaybackRun {
@@ -107,14 +130,17 @@ class TunePlayerController {
   sources: PlayerSourceConfig[] = [];
   playAlong: AlongPartConfig[] = [];
   alongIds: number[] = [];
-  sampleUrls: Record<string, string> = {};
+  soundPacks: SoundPackDescriptor[] = [];
+  selectedSound = DEFAULT_SOUND_PACK_ID;
+  pitchHz = DEFAULT_PITCH_HZ;
   voiceGains: number[] = [1];
   volumes: Record<string, number> = {};
   timelines: TimelineSource[] | null = null;
   alongTimelines = new Map<number, TimelineSource[]>();
   loading: Promise<TimelineSource[]> | null = null;
-  sampleBuffers: Awaited<ReturnType<typeof loadBagpipeSamplesOrNull>> = null;
-  sampleLoading: ReturnType<typeof loadBagpipeSamplesOrNull> | null = null;
+  packBuffers = new Map<string, LoadedSoundPack>();
+  packLoading = new Map<string, Promise<LoadedSoundPack | null>>();
+  sampleBuffers: Record<string, LoadedSample> | null = null;
   cancelSamplePrefetch: (() => void) | null = null;
   ctx: AudioContext | null = null;
   audioUnlock = new AudioUnlock();
@@ -129,6 +155,11 @@ class TunePlayerController {
   status: HTMLElement | null;
   tempo: HTMLInputElement;
   bpmInput: HTMLInputElement;
+  soundSelect: HTMLSelectElement | null;
+  pitchPreset: HTMLSelectElement | null;
+  pitchCustomField: HTMLElement | null;
+  pitchInput: HTMLInputElement | null;
+  soundCredit: HTMLElement | null;
   drones: HTMLInputElement;
   loopBox: HTMLElement | null;
   loopFrom: HTMLSelectElement | null;
@@ -166,6 +197,11 @@ class TunePlayerController {
     this.status = root.querySelector('[data-tune-status]');
     this.tempo = root.querySelector<HTMLInputElement>('[data-tune-tempo]')!;
     this.bpmInput = root.querySelector<HTMLInputElement>('[data-tune-bpm]')!;
+    this.soundSelect = root.querySelector<HTMLSelectElement>('[data-tune-sound]');
+    this.pitchPreset = root.querySelector<HTMLSelectElement>('[data-tune-pitch-preset]');
+    this.pitchCustomField = root.querySelector<HTMLElement>('[data-tune-pitch-custom-field]');
+    this.pitchInput = root.querySelector<HTMLInputElement>('[data-tune-pitch]');
+    this.soundCredit = root.querySelector<HTMLElement>('[data-tune-sound-credit]');
     this.drones = root.querySelector<HTMLInputElement>('[data-tune-drones]')!;
     this.loopBox = root.querySelector('[data-tune-loop]');
     this.loopFrom = root.querySelector<HTMLSelectElement>('[data-tune-loop-from]');
@@ -193,11 +229,19 @@ class TunePlayerController {
     };
     this.onScroll = () => { if (this.follow.scrolled(window.scrollY)) this.updateFollowButton(); };
 
+    listen(this.soundSelect, 'change', () => { if (this.soundSelect) this.onSoundChanged(this.soundSelect.value); });
+    listen(this.pitchPreset, 'change', () => { if (this.pitchPreset) this.onPitchPresetChanged(this.pitchPreset.value); });
+    listen(this.pitchInput, 'input', () => {
+      const hz = this.pitchInput?.valueAsNumber ?? NaN;
+      if (Number.isSafeInteger(hz) && hz >= PITCH_MIN && hz <= PITCH_MAX) this.setPitchHz(hz);
+    });
+    listen(this.pitchInput, 'blur', () => { if (this.pitchInput) this.pitchInput.value = String(this.pitchHz); });
+
     this.applyLeadSettings(loadLeadIn(safeStorage()));
     const saveLead = () => saveLeadIn(safeStorage(), this.leadSettings());
     for (const control of [this.leadWait, this.leadBars, this.leadClicks]) listen(control, 'change', saveLead);
 
-    listen(this.followButton, 'click', () => (this.follow.on ? this.followOff() : this.followAgain()));
+    listen(this.followButton, 'click', () => this.followAgain());
     listen(this.moreButton, 'click', () => this.togglePanel(undefined, this.moreButton));
     listen(this.chip, 'click', () => this.togglePanel(undefined, this.chip));
     listen(document, 'keydown', (event) => {
@@ -265,7 +309,18 @@ class TunePlayerController {
     this.sources = config.sources;
     this.playAlong = config.playAlong;
     this.alongIds = [...config.alongIds];
-    this.sampleUrls = Object.fromEntries(Object.entries(config.sampleUrls ?? {}).map(([k, v]) => [k, resolveUrl(v)]));
+    const nextPacks = resolveSoundPacks(config.soundPacks, resolveUrl);
+    if (initial || JSON.stringify(nextPacks) !== JSON.stringify(this.soundPacks)) {
+      this.soundPacks = nextPacks;
+      if (initial) {
+        const packIds = this.soundPacks.map((p) => p.id);
+        const defaultPackId = packIds.includes(DEFAULT_SOUND_PACK_ID) ? DEFAULT_SOUND_PACK_ID : packIds[0];
+        const savedSound = loadSoundSettings(safeStorage(), packIds, defaultPackId);
+        this.selectedSound = savedSound.sound;
+        this.pitchHz = savedSound.pitchHz ?? DEFAULT_PITCH_HZ;
+      }
+      this.applySoundSettings();
+    }
 
     if (slugChanged || initial) {
       this.baseBpm = this.sources[0]?.tempo ?? 80;
@@ -323,16 +378,76 @@ class TunePlayerController {
     if (this.run) this.stop('Stopped. Press play to hear the new tempo');
   }
 
+  activePack(): SoundPackDescriptor {
+    return this.soundPacks.find((p) => p.id === this.selectedSound) ?? this.soundPacks[0];
+  }
+
+  applySoundSettings(): void {
+    const pack = this.activePack();
+    if (!pack) return;
+    this.selectedSound = pack.id;
+    if (this.soundSelect) this.soundSelect.value = pack.id;
+    const preset = presetForPitch(this.pitchHz);
+    if (this.pitchPreset) this.pitchPreset.value = preset;
+    if (this.pitchCustomField) this.pitchCustomField.hidden = preset !== 'custom';
+    if (this.pitchInput) this.pitchInput.value = String(this.pitchHz);
+    if (this.soundCredit) this.soundCredit.innerHTML = pack.creditHtml;
+    this.sampleBuffers = pack.kind === 'samples' ? (this.packBuffers.get(pack.id)?.chanter ?? null) : null;
+  }
+
+  persistSoundSettings(): void {
+    const packIds = this.soundPacks.map((p) => p.id);
+    const defaultPackId = packIds.includes(DEFAULT_SOUND_PACK_ID) ? DEFAULT_SOUND_PACK_ID : packIds[0];
+    saveSoundSettings(safeStorage(), { sound: this.selectedSound, pitchHz: this.pitchHz }, packIds, defaultPackId);
+  }
+
+  onSoundChanged(soundId: string): void {
+    if (!this.soundPacks.some((p) => p.id === soundId) || this.selectedSound === soundId) return;
+    this.selectedSound = soundId;
+    this.applySoundSettings();
+    this.persistSoundSettings();
+    const pack = this.activePack();
+    if (pack?.kind === 'samples' && !this.packBuffers.has(pack.id)) this.scheduleSamplePrefetch();
+    if (this.pendingStart || this.run) this.stop('Stopped. Press play to hear the new sound');
+  }
+
+  onPitchPresetChanged(value: string): void {
+    if (value === 'custom') {
+      if (this.pitchCustomField) this.pitchCustomField.hidden = false;
+      if (this.pitchInput) {
+        this.pitchInput.value = String(this.pitchHz);
+        this.pitchInput.focus();
+      }
+      return;
+    }
+    if (this.pitchCustomField) this.pitchCustomField.hidden = true;
+    const hz = Number(value);
+    if (Number.isSafeInteger(hz) && hz >= PITCH_MIN && hz <= PITCH_MAX) {
+      if (this.pitchInput) this.pitchInput.value = String(hz);
+      this.setPitchHz(hz);
+    }
+  }
+
+  setPitchHz(hz: number): void {
+    if (this.pitchHz === hz) return;
+    this.pitchHz = hz;
+    this.persistSoundSettings();
+    if (this.pendingStart || this.run) this.stop('Stopped. Press play to hear the new pitch');
+  }
+
   scheduleSamplePrefetch(): void {
+    const pack = this.activePack();
+    if (!pack || pack.kind !== 'samples') return;
     const prefetch = () => {
       this.cancelSamplePrefetch = null;
-      if (this.gone() || this.sampleBuffers || this.sampleLoading) return;
+      const current = this.activePack();
+      if (this.gone() || !current || current.kind !== 'samples' || this.packBuffers.has(current.id) || this.packLoading.has(current.id)) return;
       try {
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         this.ctx ||= new AudioCtx();
-        this.loadSamples(this.ctx);
+        this.loadPack(this.ctx, current);
       } catch {
-        this.sampleLoading = null;
+        this.packLoading.delete(current.id);
       }
     };
 
@@ -345,13 +460,27 @@ class TunePlayerController {
     }
   }
 
+  loadPack(ctx: AudioContext, pack = this.activePack()): Promise<LoadedSoundPack | null> {
+    if (!pack || pack.kind !== 'samples') return Promise.resolve(null);
+    const cached = this.packBuffers.get(pack.id);
+    if (cached) return Promise.resolve(cached);
+    let pending = this.packLoading.get(pack.id);
+    if (!pending) {
+      pending = loadSoundPackOrNull(ctx, pack, fetch).then((loaded) => {
+        if (this.ctx === ctx && loaded) {
+          this.packBuffers.set(pack.id, loaded);
+          if (this.selectedSound === pack.id) this.sampleBuffers = loaded.chanter;
+        }
+        this.packLoading.delete(pack.id);
+        return loaded;
+      });
+      this.packLoading.set(pack.id, pending);
+    }
+    return pending;
+  }
+
   loadSamples(ctx: AudioContext) {
-    this.sampleLoading ??= loadBagpipeSamplesOrNull(ctx, fetch, this.sampleUrls).then((buffers) => {
-      if (this.ctx === ctx) this.sampleBuffers = buffers;
-      this.sampleLoading = null;
-      return buffers;
-    });
-    return this.sampleLoading;
+    return this.loadPack(ctx).then((loaded) => loaded?.chanter ?? null);
   }
 
   unlockAudio(): void {
@@ -409,8 +538,9 @@ class TunePlayerController {
     const view = followView(this.follow.on, !!this.run);
     if (this.followButton) {
       this.followButton.hidden = view.hidden;
-      this.followButton.textContent = view.label;
-      this.followButton.setAttribute('aria-pressed', String(view.pressed));
+      this.followButton.setAttribute('aria-label', view.label);
+      this.followButton.setAttribute('title', view.label);
+      this.followButton.removeAttribute('aria-pressed');
       this.followButton.classList.toggle('m-btn--primary', view.primary);
       this.followButton.classList.toggle('m-btn--secondary', !view.primary);
     }
@@ -431,11 +561,6 @@ class TunePlayerController {
 
   userScrolled(): void {
     if (this.run && this.follow.userInput()) this.updateFollowButton();
-  }
-
-  followOff(): void {
-    this.follow.toggle();
-    this.updateFollowButton();
   }
 
   followAgain(): void {
@@ -612,11 +737,15 @@ class TunePlayerController {
         this.stop('Could not start the sound. Press play again');
         return;
       }
-      if (!this.sampleBuffers) await samplesWithin(this.loadSamples(ctx), SAMPLE_WAIT_MS);
+      const pack = this.activePack();
+      if (pack?.kind === 'samples' && !this.packBuffers.has(pack.id) && !this.sampleBuffers) {
+        await samplesWithin(this.loadPack(ctx, pack), SAMPLE_WAIT_MS);
+      }
       if (!isCurrent()) return;
 
       const schedule = buildVoiceSchedule(voices, {
         tempoPercent: 100 * this.bpm / this.baseBpm,
+        lowAHz: this.pitchHz,
         loop: this.currentLoop(),
         leadIn: this.leadSettings(),
       });
@@ -644,11 +773,20 @@ class TunePlayerController {
     out.gain.exponentialRampToValueAtTime(0.0001, end + 0.25);
     out.connect(ctx.destination);
 
-    const chanterTone = ctx.createBiquadFilter();
-    chanterTone.type = 'lowpass';
-    chanterTone.frequency.value = 3200;
-    chanterTone.Q.value = 0.7;
-    chanterTone.connect(out);
+    const pack = this.activePack();
+    const loadedPack = pack?.kind === 'samples' ? (this.packBuffers.get(pack.id) ?? null) : null;
+    const chanterSamples = loadedPack?.chanter ?? (pack?.kind === 'samples' ? this.sampleBuffers : null);
+    let synthFilter: BiquadFilterNode | null = null;
+    const getSynthTarget = () => {
+      if (!synthFilter) {
+        synthFilter = ctx.createBiquadFilter();
+        synthFilter.type = 'lowpass';
+        synthFilter.frequency.value = 3200;
+        synthFilter.Q.value = 0.7;
+        synthFilter.connect(out);
+      }
+      return synthFilter;
+    };
 
     const sampleVoices: AudioBufferSourceNode[] = [];
     const oscillators: OscillatorNode[] = [];
@@ -656,40 +794,53 @@ class TunePlayerController {
     for (let v = 0; v < schedule.voices; v++) {
       const voiceGain = ctx.createGain();
       voiceGain.gain.value = this.voiceGains[v] ?? 1;
-      voiceGain.connect(chanterTone);
       voiceNodes.push(voiceGain);
       const own = { events: schedule.events.filter((e) => e.voice === v), duration: schedule.duration };
       const before = sampleVoices.length;
-      if (this.sampleBuffers) {
-        for (const step of sampleNotesForSchedule(own)) {
-          const selected = sampleForFrequency(step.hz);
-          const sample = selected && this.sampleBuffers[selected.note];
-          if (!sample) continue;
+      if (chanterSamples) {
+        voiceGain.connect(out);
+        const steps = sampleNotesForSchedule(own);
+        for (let i = 0; i < steps.length; i++) {
+          const step = steps[i];
+          const selected = (step.note ? sampleForNote(chanterSamples, step.note, step.hz) : null)
+            ?? sampleForFrequency(step.hz, chanterSamples);
+          const sample = selected && chanterSamples[selected.note];
+          if (!sample || !selected) continue;
           const at = t0 + step.at;
-          const until = at + step.duration;
+          const hasNext = i + 1 < steps.length;
+          const crossfade = hasNext ? Math.min(0.006, step.duration * 0.25) : 0;
+          const until = at + step.duration + crossfade;
           const voice = ctx.createBufferSource();
           voice.buffer = sample.buffer;
           voice.playbackRate.setValueAtTime(selected.rate, at);
+          if (selected.loopEnd > selected.loopStart) {
+            voice.loop = true;
+            voice.loopStart = selected.loopStart;
+            voice.loopEnd = selected.loopEnd;
+          }
           const gain = ctx.createGain();
-          const endAt = Math.max(at + 0.012, until);
+          const endAt = Math.min(end + 0.01, Math.max(at + 0.012, until));
+          const fadeIn = Math.min(0.006, (endAt - at) * 0.4);
+          const fadeOut = Math.min(0.008, (endAt - at) * 0.4);
+          const level = 0.24 * sample.gain;
           gain.gain.setValueAtTime(0.0001, at);
-          const level = 0.16 * sample.gain;
-          gain.gain.linearRampToValueAtTime(level, Math.min(at + 0.008, endAt - 0.004));
-          gain.gain.setValueAtTime(level, Math.max(at + 0.008, endAt - 0.012));
+          gain.gain.linearRampToValueAtTime(level, at + fadeIn);
+          gain.gain.setValueAtTime(level, Math.max(at + fadeIn, endAt - fadeOut));
           gain.gain.linearRampToValueAtTime(0.0001, endAt);
           voice.connect(gain).connect(voiceGain);
-          voice.start(at);
+          voice.start(at, selected.startOffset ?? 0);
           voice.stop(endAt + 0.002);
           sampleVoices.push(voice);
         }
       }
       if (sampleVoices.length === before) {
+        voiceGain.connect(getSynthTarget());
         const chanter = ctx.createOscillator();
         chanter.type = 'sawtooth';
         const chanterGain = ctx.createGain();
         chanterGain.gain.value = 0.22;
         chanter.connect(chanterGain).connect(voiceGain);
-        chanter.frequency.setValueAtTime(LOW_A_HZ, ctx.currentTime);
+        chanter.frequency.setValueAtTime(this.pitchHz || LOW_A_HZ, ctx.currentTime);
         for (const e of own.events) for (const step of e.steps) chanter.frequency.setValueAtTime(step.hz, t0 + step.at);
         oscillators.push(chanter);
       }
@@ -698,17 +849,37 @@ class TunePlayerController {
     const droneGain = ctx.createGain();
     droneGain.gain.value = this.drones.checked ? 1 : 0;
     droneGain.connect(out);
-    for (const [hz, level] of [[LOW_A_HZ / 2, 0.07], [LOW_A_HZ / 2 * 1.002, 0.06], [LOW_A_HZ / 4, 0.08]]) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = hz;
-      const g = ctx.createGain();
-      g.gain.value = level;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 1400;
-      o.connect(lp).connect(g).connect(droneGain);
-      oscillators.push(o);
+    const activeLowA = this.pitchHz || LOW_A_HZ;
+    if (loadedPack?.drones?.length) {
+      for (const drone of loadedPack.drones) {
+        const voice = ctx.createBufferSource();
+        voice.buffer = drone.buffer;
+        voice.playbackRate.value = activeLowA / drone.nativeHz;
+        if (drone.loopEnd > drone.loopStart) {
+          voice.loop = true;
+          voice.loopStart = drone.loopStart;
+          voice.loopEnd = drone.loopEnd;
+        }
+        const g = ctx.createGain();
+        g.gain.value = 0.20 * drone.gain;
+        voice.connect(g).connect(droneGain);
+        voice.start(ctx.currentTime, drone.startOffset ?? 0);
+        voice.stop(end + 0.35);
+        sampleVoices.push(voice);
+      }
+    } else {
+      for (const [hz, level] of [[activeLowA / 2, 0.07], [activeLowA / 2 * 1.002, 0.06], [activeLowA / 4, 0.08]]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = hz;
+        const g = ctx.createGain();
+        g.gain.value = level;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 1400;
+        o.connect(lp).connect(g).connect(droneGain);
+        oscillators.push(o);
+      }
     }
     oscillators.forEach((o) => { o.start(ctx.currentTime); o.stop(end + 0.35); });
 

@@ -41,6 +41,7 @@ export interface ScheduleLoop { fromBar: number; toBar: number; sourceId?: numbe
 export interface ScheduleOptions {
   tempoPercent?: number;
   graceSeconds?: number;
+  lowAHz?: number;
   loop?: ScheduleLoop | null;
   leadIn?: LeadInOptions | null;
 }
@@ -53,7 +54,7 @@ export interface ScheduledEvent {
   id: string;
   bar: number | null;
   tie: boolean;
-  steps: { at: number; hz: number }[];
+  steps: { at: number; hz: number; note: string }[];
   elementIds: string[];
 }
 
@@ -67,8 +68,8 @@ export const TEMPO_MAX = 130;
 
 const RATIO = { LG: 8 / 9, LA: 1, B: 9 / 8, C: 5 / 4, D: 4 / 3, E: 3 / 2, F: 5 / 3, HG: 16 / 9, HA: 2 };
 
-export function pitchHz(name: string): number | null {
-  return Object.prototype.hasOwnProperty.call(RATIO, name) ? LOW_A_HZ * RATIO[name as keyof typeof RATIO] : null;
+export function pitchHz(name: string, lowAHz = LOW_A_HZ): number | null {
+  return Object.prototype.hasOwnProperty.call(RATIO, name) ? lowAHz * RATIO[name as keyof typeof RATIO] : null;
 }
 
 export function hasBars(timeline?: TimelineData | null): boolean {
@@ -95,18 +96,18 @@ function loopRun(events: TimelineEvent[], fromBar: number, toBar: number): Timel
   return run;
 }
 
-function stepsFor(event: TimelineEvent, at: number, graceSeconds: number): { at: number; hz: number }[] {
+function stepsFor(event: TimelineEvent, at: number, graceSeconds: number, lowAHz: number): { at: number; hz: number; note: string }[] {
   if (event.tie) return [];
-  const steps: { at: number; hz: number }[] = [];
+  const steps: { at: number; hz: number; note: string }[] = [];
   let t = at;
   for (const g of event.g ?? []) {
-    const hz = pitchHz(g);
+    const hz = pitchHz(g, lowAHz);
     if (hz === null) continue;
-    steps.push({ at: t, hz });
+    steps.push({ at: t, hz, note: g });
     t += graceSeconds;
   }
-  const hz = pitchHz(event.p);
-  if (hz !== null) steps.push({ at: t, hz });
+  const hz = pitchHz(event.p, lowAHz);
+  if (hz !== null) steps.push({ at: t, hz, note: event.p });
   return steps;
 }
 
@@ -156,6 +157,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
   checkVoices(voices);
   const percent = (options.tempoPercent ?? 100) / 100;
   const grace = options.graceSeconds ?? GRACE_SECONDS;
+  const lowAHz = Number.isFinite(options.lowAHz) && options.lowAHz! > 0 ? options.lowAHz! : LOW_A_HZ;
   const events: ScheduledEvent[] = [];
   let loopApplied = false;
   const lead = voices[0].sources;
@@ -175,7 +177,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
         id: e.id,
         bar: Number.isInteger(e.m) ? e.m! : null,
         tie: !!e.tie,
-        steps: stepsFor(e, time, grace),
+        steps: stepsFor(e, time, grace, lowAHz),
         elementIds,
       });
     }

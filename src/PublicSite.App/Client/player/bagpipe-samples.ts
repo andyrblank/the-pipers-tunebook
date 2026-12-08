@@ -1,30 +1,102 @@
+import { SOUND_PACK_METADATA, type NoteName, type SampleSpec, type SoundPackDescriptor } from './sound-packs.js';
 import { LOW_A_HZ, type ScheduledEvent } from './tune-schedule.js';
 
 const RATIOS = Object.freeze({ LG: 8 / 9, LA: 1, B: 9 / 8, C: 5 / 4, D: 4 / 3, E: 3 / 2, F: 5 / 3, HG: 16 / 9, HA: 2 });
 
-export const BAGPIPE_SAMPLES = Object.freeze({
-  LG: Object.freeze({ file: 'Low-G.mp3', hz: LOW_A_HZ * RATIOS.LG }),
-  LA: Object.freeze({ file: 'Low-A.mp3', hz: LOW_A_HZ * RATIOS.LA }),
-  B: Object.freeze({ file: 'B.mp3', hz: LOW_A_HZ * RATIOS.B }),
-  C: Object.freeze({ file: 'C.mp3', hz: LOW_A_HZ * RATIOS.C }),
-  D: Object.freeze({ file: 'D.mp3', hz: LOW_A_HZ * RATIOS.D }),
-  E: Object.freeze({ file: 'E.mp3', hz: LOW_A_HZ * RATIOS.E }),
-  F: Object.freeze({ file: 'F.mp3', hz: LOW_A_HZ * RATIOS.F }),
-  HG: Object.freeze({ file: 'High-G.mp3', hz: LOW_A_HZ * RATIOS.HG }),
-  HA: Object.freeze({ file: 'High-A.mp3', hz: LOW_A_HZ * RATIOS.HA }),
-});
+const CC0_DEFAULT = SOUND_PACK_METADATA['cc0-chanter'];
 
-export function sampleForFrequency(hz: number) {
-  if (!Number.isFinite(hz) || hz <= 0) return null;
-  let selected: { note: string; file: string; hz: number; distance: number } | null = null;
-  for (const [note, sample] of Object.entries(BAGPIPE_SAMPLES)) {
-    const distance = Math.abs(Math.log2(hz / sample.hz));
-    if (!selected || distance < selected.distance) selected = { note, ...sample, distance };
-  }
-  if (!selected) return null;
-  return { note: selected.note, url: `audio/bagpipe/${selected.file}`, rate: hz / selected.hz };
+export const BAGPIPE_SAMPLES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(CC0_DEFAULT.chanter!).map(([note, spec]) => [
+      note,
+      Object.freeze({
+        file: spec.file.split('/').at(-1)!,
+        url: spec.file,
+        hz: spec.nativeHz,
+        nominalHz: LOW_A_HZ * RATIOS[note as NoteName],
+        loopStart: spec.loopStart,
+        loopEnd: spec.loopEnd,
+        startOffset: spec.startOffset,
+        gain: spec.gain,
+      }),
+    ]),
+  ),
+);
+
+export interface LoadedSample {
+  buffer: AudioBuffer;
+  gain: number;
+  nativeHz: number;
+  loopStart: number;
+  loopEnd: number;
+  startOffset: number;
 }
 
+export interface LoadedSoundPack {
+  chanter: Record<string, LoadedSample>;
+  drones: LoadedSample[];
+}
+
+export interface SelectedSample {
+  note: string;
+  url: string;
+  rate: number;
+  nativeHz: number;
+  loopStart: number;
+  loopEnd: number;
+  startOffset: number;
+  gain: number;
+}
+
+function noteSpecsOf(packOrChanter: SoundPackDescriptor | Record<string, SampleSpec | LoadedSample>): Record<string, SampleSpec | LoadedSample> {
+  if ('chanter' in packOrChanter && packOrChanter.chanter) return packOrChanter.chanter as Record<string, SampleSpec>;
+  return packOrChanter as Record<string, SampleSpec | LoadedSample>;
+}
+
+/** Picks the exact sample for `note` and computes `playbackRate = targetHz / nativeHz`. */
+export function sampleForNote(
+  packOrChanter: SoundPackDescriptor | Record<string, SampleSpec | LoadedSample>,
+  note: string,
+  targetHz: number,
+): SelectedSample | null {
+  if (!Number.isFinite(targetHz) || targetHz <= 0) return null;
+  const specs = noteSpecsOf(packOrChanter);
+  const spec = specs[note];
+  if (!spec || !Number.isFinite(spec.nativeHz) || spec.nativeHz <= 0) return null;
+  const rawFile = 'file' in spec ? spec.file : '';
+  const url = 'url' in spec && spec.url ? spec.url : rawFile;
+  return {
+    note,
+    url,
+    rate: targetHz / spec.nativeHz,
+    nativeHz: spec.nativeHz,
+    loopStart: spec.loopStart ?? 0,
+    loopEnd: spec.loopEnd ?? 0,
+    startOffset: spec.startOffset ?? 0,
+    gain: spec.gain ?? 1,
+  };
+}
+
+/** Picks the nearest chanter sample by frequency and computes its playback-rate adjustment. */
+export function sampleForFrequency(
+  hz: number,
+  packOrChanter: SoundPackDescriptor | Record<string, SampleSpec | LoadedSample> = CC0_DEFAULT,
+): SelectedSample | null {
+  if (!Number.isFinite(hz) || hz <= 0) return null;
+  const specs = noteSpecsOf(packOrChanter);
+  let bestNote: string | null = null;
+  let bestDist = Infinity;
+  for (const [note, spec] of Object.entries(specs)) {
+    const distance = Math.abs(Math.log2(hz / spec.nativeHz));
+    if (distance < bestDist) {
+      bestDist = distance;
+      bestNote = note;
+    }
+  }
+  return bestNote ? sampleForNote(specs, bestNote, hz) : null;
+}
+
+/** Each recorded tone runs until the following score step; ties naturally extend the preceding tone. */
 export function sampleNotesForSchedule(schedule: { events: Pick<ScheduledEvent, 'steps'>[]; duration: number }) {
   const steps = schedule.events.flatMap((event) => event.steps).sort((a, b) => a.at - b.at);
   return steps.map((step, index) => ({
@@ -33,49 +105,85 @@ export function sampleNotesForSchedule(schedule: { events: Pick<ScheduledEvent, 
   }));
 }
 
-export async function loadBagpipeSamples(
-  audioContext: Pick<AudioContext, 'decodeAudioData'>,
-  fetcher = fetch,
-  urls: Record<string, string> = {},
-): Promise<Record<string, { buffer: AudioBuffer; gain: number }>> {
-  const entries = await Promise.all(Object.entries(BAGPIPE_SAMPLES).map(async ([note, sample]) => {
-    const response = await fetcher(urls[note] || `audio/bagpipe/${sample.file}`);
-    if (!response.ok) throw new Error(`bagpipe sample ${note}: ${response.status}`);
-    const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
-    let squares = 0;
-    let count = 0;
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-      const values = buffer.getChannelData(channel);
-      for (let i = 0; i < values.length; i++) {
-        squares += values[i] * values[i];
-        count++;
-      }
+function computeRmsGain(buffer: AudioBuffer): number {
+  let squares = 0;
+  let count = 0;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const values = buffer.getChannelData(channel);
+    for (let i = 0; i < values.length; i++) {
+      squares += values[i] * values[i];
+      count++;
     }
-    const rms = count ? Math.sqrt(squares / count) : 0;
-    const gain = rms > 0.0001 ? Math.min(3, Math.max(0.25, 0.2 / rms)) : 1;
-    return [note, { buffer, gain }];
-  }));
-  return Object.fromEntries(entries);
+  }
+  const rms = count ? Math.sqrt(squares / count) : 0;
+  return rms > 0.0001 ? Math.min(3, Math.max(0.25, 0.2 / rms)) : 1;
 }
 
-export async function samplesWithin<T>(loading: Promise<T>, ms: number): Promise<T | null> {
+/** Fetches and decodes all unique audio files for a SoundPackDescriptor in parallel. */
+export async function loadSoundPack(
+  audioContext: Pick<AudioContext, 'decodeAudioData'>,
+  pack: SoundPackDescriptor,
+  fetcher: typeof fetch = fetch,
+): Promise<LoadedSoundPack> {
+  const chanterEntries = Object.entries(pack.chanter ?? {});
+  const droneSpecs = pack.drones ?? [];
+  const urls = new Set<string>();
+  for (const [, spec] of chanterEntries) urls.add(spec.url || spec.file);
+  for (const spec of droneSpecs) urls.add(spec.url || spec.file);
+
+  const decodedByUrl = new Map<string, AudioBuffer>();
+  await Promise.all([...urls].map(async (url) => {
+    const response = await fetcher(url);
+    if (!response.ok) throw new Error(`bagpipe sample ${pack.id} (${url}): ${response.status}`);
+    const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
+    decodedByUrl.set(url, buffer);
+  }));
+
+  const chanter: Record<string, LoadedSample> = {};
+  for (const [note, spec] of chanterEntries) {
+    const url = spec.url || spec.file;
+    const buffer = decodedByUrl.get(url)!;
+    chanter[note] = {
+      buffer,
+      gain: Number.isFinite(spec.gain) && spec.gain > 0 ? spec.gain : computeRmsGain(buffer),
+      nativeHz: spec.nativeHz,
+      loopStart: spec.loopStart,
+      loopEnd: spec.loopEnd,
+      startOffset: spec.startOffset,
+    };
+  }
+
+  const drones: LoadedSample[] = droneSpecs.map((spec) => {
+    const url = spec.url || spec.file;
+    const buffer = decodedByUrl.get(url)!;
+    return {
+      buffer,
+      gain: Number.isFinite(spec.gain) && spec.gain > 0 ? spec.gain : computeRmsGain(buffer),
+      nativeHz: spec.nativeHz,
+      loopStart: spec.loopStart,
+      loopEnd: spec.loopEnd,
+      startOffset: spec.startOffset,
+    };
+  });
+
+  return { chanter, drones };
+}
+
+export async function loadSoundPackOrNull(
+  audioContext: Pick<AudioContext, 'decodeAudioData'>,
+  pack: SoundPackDescriptor,
+  fetcher: typeof fetch = fetch,
+): Promise<LoadedSoundPack | null> {
+  try { return await loadSoundPack(audioContext, pack, fetcher); } catch { return null; }
+}
+
+/** Timeout guard so a slow download falls back cleanly to the oscillator synth without blocking Play. */
+export async function samplesWithin<T>(loading: Promise<T> | T, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); });
   try {
     return await Promise.race([Promise.resolve(loading).catch(() => null), late]);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-export async function loadBagpipeSamplesOrNull(
-  audioContext: Pick<AudioContext, 'decodeAudioData'>,
-  fetcher = fetch,
-  urls: Record<string, string> = {},
-) {
-  try {
-    return await loadBagpipeSamples(audioContext, fetcher, urls);
-  } catch {
-    return null;
   }
 }

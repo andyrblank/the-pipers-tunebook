@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using BwwRender;
 using Microsoft.JSInterop;
 using PublicSite.App.Services;
@@ -132,5 +133,65 @@ public class SessionAndCatalogTests
         Assert.Equal("boys-from-the-county-cork", CatalogStore.Filter(tunes, "county march", "All")[0].Slug);
         Assert.Single(CatalogStore.Filter(tunes, null, "Slow Air"));
         Assert.Empty(CatalogStore.Filter(tunes, "grace", "2/4 March"));
+    }
+
+    [Fact]
+    public void DockPlayerConfigDto_round_trips_sound_packs_with_source_gen_context()
+    {
+        var dto = new DockPlayerConfigDto
+        {
+            Slug = "amazing-grace",
+            PartId = 1,
+            PartOrder = 0,
+            SoundPacks =
+            [
+                new DockSoundPackDto
+                {
+                    Id = "cc0-chanter",
+                    Label = "Recorded chanter (CC0)",
+                    Kind = "samples",
+                    CreditHtml = "IowaSpaceWizard",
+                    Files = new Dictionary<string, string> { ["audio/packs/cc0-chanter/Low-A.flac"] = "audio/packs/cc0-chanter/Low-A.flac" },
+                },
+                new DockSoundPackDto
+                {
+                    Id = "kcb-ghb",
+                    Label = "Highland bagpipe (KCB)",
+                    Kind = "samples",
+                    CreditHtml = "Kent Brodie",
+                    Files = new Dictionary<string, string>
+                    {
+                        ["audio/packs/kcb-ghb/Chanter.flac"] = "audio/packs/kcb-ghb/Chanter.flac",
+                        ["audio/packs/kcb-ghb/Drones.flac"] = "audio/packs/kcb-ghb/Drones.flac",
+                    },
+                },
+                new DockSoundPackDto
+                {
+                    Id = "kcb-smallpipes",
+                    Label = "Smallpipes (Walsh)",
+                    Kind = "samples",
+                    CreditHtml = "Kent Brodie",
+                    Files = new Dictionary<string, string>
+                    {
+                        ["audio/packs/kcb-smallpipes/Chanter.flac"] = "audio/packs/kcb-smallpipes/Chanter.flac",
+                        ["audio/packs/kcb-smallpipes/Drones.flac"] = "audio/packs/kcb-smallpipes/Drones.flac",
+                    },
+                },
+                new DockSoundPackDto
+                {
+                    Id = "synth",
+                    Label = "Synthesized (original)",
+                    Kind = "synth",
+                    CreditHtml = "Web Audio",
+                    Files = [],
+                },
+            ],
+        };
+
+        var json = JsonSerializer.Serialize(dto, AppJsonContext.Default.DockPlayerConfigDto);
+        var back = JsonSerializer.Deserialize(json, AppJsonContext.Default.DockPlayerConfigDto)!;
+        Assert.Equal(["cc0-chanter", "kcb-ghb", "kcb-smallpipes", "synth"], back.SoundPacks.Select(p => p.Id).ToArray());
+        Assert.Equal("audio/packs/cc0-chanter/Low-A.flac", back.SoundPacks[0].Files["audio/packs/cc0-chanter/Low-A.flac"]);
+        Assert.Equal("audio/packs/kcb-ghb/Drones.flac", back.SoundPacks[1].Files["audio/packs/kcb-ghb/Drones.flac"]);
     }
 }

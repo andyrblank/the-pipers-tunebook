@@ -84,7 +84,9 @@ html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--do
   color: var(--dock-ink);
   font-weight: 700;
 }
-.m-tunedock__follow { flex: none; padding: 0 var(--space-3); font-size: 14px; }
+.m-tunedock__follow { flex: none; width: var(--touch-min); padding: 0; border-radius: var(--radius-pill); }
+.m-tunedock__follow[hidden] { display: none; }
+.m-tunedock__follow .m-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Bar controls & Player Settings panel */
 .m-tunedock__panel { display: none; }
@@ -136,7 +138,10 @@ html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--do
 .m-tunedock__swatch.kt-part-4 { background: var(--part-4); }
 
 .m-tunedock__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.m-tunedock__pair:has(> [data-tune-pitch-custom-field][hidden]) { grid-template-columns: minmax(0, 1fr); }
+.m-tunedock__pair input[type="number"] { width: 100%; max-width: 100%; }
 .m-tunedock__pair select, .m-tunedock__stack select { width: 100%; }
+.m-tunedock__stack + .m-tunedock__check { margin-top: var(--space-1); }
 .m-tunedock__field--tempo { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-3); }
 .m-tunedock__field--tempo > label { grid-column: 1 / -1; }
 .m-tunedock__field--tempo input[type="range"] { width: 100%; }
@@ -256,17 +261,6 @@ html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--do
   }
   .m-tunedock__inner { padding: 10px var(--space-3) 12px; }
   .m-tunedock__chip { display: none; }
-  .m-tunedock__follow { padding: 0 var(--space-2); }
-  .m-tunedock:has([data-tune-follow]:not([hidden])) .m-mini__title { display: none; }
-  .m-tunedock:has([data-tune-follow][aria-pressed="false"]:not([hidden])) .m-mini__text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .m-tunedock:has([data-tune-follow][aria-pressed="false"]:not([hidden])) .m-tunedock__follow { margin-left: auto; }
 }
 
 /* Playing note highlights & per-staff playheads */

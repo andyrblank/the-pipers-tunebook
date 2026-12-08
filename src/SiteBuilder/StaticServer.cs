@@ -47,6 +47,7 @@ internal sealed class StaticServer : IAsyncDisposable
         types.Mappings[".wasm"] = "application/wasm";
         types.Mappings[".json"] = "application/json";
         types.Mappings[".svg"] = "image/svg+xml";
+        types.Mappings[".flac"] = "audio/flac";
         types.Mappings[".bww"] = "text/plain; charset=utf-8";
         types.Mappings[".bwwm"] = "application/xml; charset=utf-8";
         var files = new PhysicalFileProvider(root);

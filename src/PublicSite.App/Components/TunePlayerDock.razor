@@ -15,7 +15,9 @@
                     <div class="m-mini__title">@Title</div>
                     <div class="m-mini__time" data-tune-status aria-live="polite" role="status">Ready</div>
                 </div>
-                <button class="m-btn m-btn--secondary m-tunedock__follow" type="button" data-tune-follow hidden>Follow the music</button>
+                <button class="m-btn m-btn--primary m-btn--icon m-tunedock__follow" type="button" data-tune-follow aria-label="Follow the music" title="Follow the music" hidden>
+                    <svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l4-4 4 4M9 19V11l9-1.5V17"></path><circle cx="7" cy="19" r="2"></circle><circle cx="16" cy="17" r="2"></circle></svg>
+                </button>
 
                 <div class="m-tunedock__panel" id="tune-more-panel" data-tune-panel data-open="false" role="group" aria-label="Player settings">
                     <div class="m-sheetpop__grip" aria-hidden="true"></div>
@@ -82,6 +84,37 @@
                             }
 
                             <div class="m-settings__group">
+                                <div class="m-label">Sound</div>
+                                <div class="m-tunedock__stack">
+                                    <div class="m-tunedock__field">
+                                        <label for="tune-sound">Sound</label>
+                                        <select id="tune-sound" data-tune-sound>
+                                            <option value="cc0-chanter" selected>Recorded chanter (CC0)</option>
+                                            <option value="kcb-ghb">Highland bagpipe (KCB)</option>
+                                            <option value="kcb-smallpipes">Smallpipes (Walsh)</option>
+                                            <option value="synth">Synthesized (original)</option>
+                                        </select>
+                                    </div>
+                                    <div class="m-tunedock__pair">
+                                        <div class="m-tunedock__field">
+                                            <label for="tune-pitch-preset">Pitch (Low A)</label>
+                                            <select id="tune-pitch-preset" data-tune-pitch-preset>
+                                                <option value="440">440 Hz (Concert A)</option>
+                                                <option value="466">466 Hz (B♭)</option>
+                                                <option value="474">474 Hz</option>
+                                                <option value="480" selected>480 Hz (Standard)</option>
+                                                <option value="custom">Custom</option>
+                                            </select>
+                                        </div>
+                                        <div class="m-tunedock__field" data-tune-pitch-custom-field hidden>
+                                            <label for="tune-pitch">Custom pitch (Hz)</label>
+                                            <input id="tune-pitch" type="number" min="420" max="500" step="1" value="480" inputmode="numeric" data-tune-pitch />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="m-settings__group">
                                 <div class="m-label">Count-in &amp; lead-in</div>
                                 <div class="m-tunedock__pair">
                                     <div class="m-tunedock__field">
@@ -126,13 +159,12 @@
                                     <input id="tune-keep-awake" type="checkbox" data-keep-awake-input /> Keep screen on
                                 </label>
                             </div>
-
-                            <p class="m-hint">
-                                Chanter notes use recorded bagpipe samples by
-                                <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/" target="_blank" rel="noopener noreferrer">IowaSpaceWizard (CC0)</a>;
-                                drones are synthesized in Web Audio.
-                            </p>
                         </div>
+
+                        <p class="m-hint" data-tune-sound-credit>
+                            The chanter uses recorded bagpipe notes; the drones are synthesized. Samples by
+                            <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/" target="_blank" rel="noopener noreferrer">IowaSpaceWizard (CC0)</a>.
+                        </p>
                     </div>
                 </div>
 
@@ -167,18 +199,60 @@
 
     public sealed record DockAlongPart(int Id, string Name, int Order, IReadOnlyList<DockSource> Sources);
 
-    private static readonly IReadOnlyDictionary<string, string> SampleUrls = new Dictionary<string, string>
-    {
-        ["LG"] = "audio/bagpipe/Low-G.mp3",
-        ["LA"] = "audio/bagpipe/Low-A.mp3",
-        ["B"] = "audio/bagpipe/B.mp3",
-        ["C"] = "audio/bagpipe/C.mp3",
-        ["D"] = "audio/bagpipe/D.mp3",
-        ["E"] = "audio/bagpipe/E.mp3",
-        ["F"] = "audio/bagpipe/F.mp3",
-        ["HG"] = "audio/bagpipe/High-G.mp3",
-        ["HA"] = "audio/bagpipe/High-A.mp3",
-    };
+    private static readonly List<DockSoundPackDto> PublicSoundPacks =
+    [
+        new()
+        {
+            Id = "cc0-chanter",
+            Label = "Recorded chanter (CC0)",
+            Kind = "samples",
+            CreditHtml = """The chanter uses recorded bagpipe notes; the drones are synthesized. Samples by <a href="https://freesound.org/people/IowaSpaceWizard/packs/29644/" target="_blank" rel="noopener noreferrer">IowaSpaceWizard (CC0)</a>.""",
+            Files = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["audio/packs/cc0-chanter/Low-G.flac"] = "audio/packs/cc0-chanter/Low-G.flac",
+                ["audio/packs/cc0-chanter/Low-A.flac"] = "audio/packs/cc0-chanter/Low-A.flac",
+                ["audio/packs/cc0-chanter/B.flac"] = "audio/packs/cc0-chanter/B.flac",
+                ["audio/packs/cc0-chanter/C.flac"] = "audio/packs/cc0-chanter/C.flac",
+                ["audio/packs/cc0-chanter/D.flac"] = "audio/packs/cc0-chanter/D.flac",
+                ["audio/packs/cc0-chanter/E.flac"] = "audio/packs/cc0-chanter/E.flac",
+                ["audio/packs/cc0-chanter/F.flac"] = "audio/packs/cc0-chanter/F.flac",
+                ["audio/packs/cc0-chanter/High-G.flac"] = "audio/packs/cc0-chanter/High-G.flac",
+                ["audio/packs/cc0-chanter/High-A.flac"] = "audio/packs/cc0-chanter/High-A.flac",
+            },
+        },
+        new()
+        {
+            Id = "kcb-ghb",
+            Label = "Highland bagpipe (KCB)",
+            Kind = "samples",
+            CreditHtml = """Highland bagpipe samples by Kent Brodie (<a href="https://celticnationspipeband.com/BMWSOUND/" target="_blank" rel="noopener noreferrer">Celtic Nations Pipe Band</a>, <a href="mailto:kent.brodie@gmail.com">kent.brodie@gmail.com</a>), used with permission.""",
+            Files = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["audio/packs/kcb-ghb/Chanter.flac"] = "audio/packs/kcb-ghb/Chanter.flac",
+                ["audio/packs/kcb-ghb/Drones.flac"] = "audio/packs/kcb-ghb/Drones.flac",
+            },
+        },
+        new()
+        {
+            Id = "kcb-smallpipes",
+            Label = "Smallpipes (Walsh)",
+            Kind = "samples",
+            CreditHtml = """Walsh Smallpipes samples by Kent Brodie (<a href="https://celticnationspipeband.com/BMWSOUND/" target="_blank" rel="noopener noreferrer">Celtic Nations Pipe Band</a>, <a href="mailto:kent.brodie@gmail.com">kent.brodie@gmail.com</a>), used with permission.""",
+            Files = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["audio/packs/kcb-smallpipes/Chanter.flac"] = "audio/packs/kcb-smallpipes/Chanter.flac",
+                ["audio/packs/kcb-smallpipes/Drones.flac"] = "audio/packs/kcb-smallpipes/Drones.flac",
+            },
+        },
+        new()
+        {
+            Id = "synth",
+            Label = "Synthesized (original)",
+            Kind = "synth",
+            CreditHtml = "Synthesized chanter and drones (Web Audio).",
+            Files = [],
+        },
+    ];
 
     [Parameter] public string Slug { get; set; } = "";
     [Parameter] public int PartId { get; set; }
@@ -218,7 +292,7 @@
                 Sources = p.Sources.Select(ToSourceDto).ToList(),
             }).ToList(),
             AlongIds = [.. SelectedAlongIds],
-            SampleUrls = new Dictionary<string, string>(SampleUrls),
+            SoundPacks = PublicSoundPacks,
         };
         var configJson = JsonSerializer.Serialize(config, AppJsonContext.Default.DockPlayerConfigDto);
         if (!_mounted)

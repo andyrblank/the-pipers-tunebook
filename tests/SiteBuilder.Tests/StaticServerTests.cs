@@ -14,6 +14,7 @@ public class StaticServerTests
         File.WriteAllText(Path.Combine(folder, "tune.json"), "{}");
         File.WriteAllText(Path.Combine(folder, "tune.bww"), "x");
         File.WriteAllText(Path.Combine(folder, "tune.bwwm"), "<bwwm version=\"1\"/>");
+        File.WriteAllBytes(Path.Combine(folder, "Low-A.flac"), [0x66, 0x4c, 0x61, 0x43]);
         File.WriteAllBytes(Path.Combine(folder, "icudt.dat"), [1, 2, 3]);
         File.WriteAllBytes(Path.Combine(folder, "something.unknownext"), [1]);
         File.WriteAllText(Path.Combine(folder, "index.html"), "<p>home</p>");
@@ -37,6 +38,7 @@ public class StaticServerTests
     [InlineData("/tune.json", "application/json")]
     [InlineData("/tune.bww", "text/plain")]
     [InlineData("/tune.bwwm", "application/xml")]
+    [InlineData("/Low-A.flac", "audio/flac")]
     [InlineData("/icudt.dat", "application/octet-stream")]
     [InlineData("/something.unknownext", "application/octet-stream")]
     [InlineData("/index.html", "text/html")]

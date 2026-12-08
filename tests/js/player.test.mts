@@ -8,8 +8,30 @@ import {
   buildSchedule,
   buildVoiceSchedule,
   hasBars,
+  pitchHz,
   type TimelineData,
 } from '../../src/PublicSite.App/wwwroot/js/player/tune-schedule.js';
+import {
+  DEFAULT_SOUND_PACK_ID,
+  SOUND_PACK_METADATA,
+  resolveSoundPacks,
+} from '../../src/PublicSite.App/wwwroot/js/player/sound-packs.js';
+import {
+  DEFAULT_PITCH_HZ,
+  PITCH_MAX,
+  PITCH_MIN,
+  PITCH_PRESETS,
+  STORAGE_KEY as SOUND_STORAGE_KEY,
+  loadSoundSettings,
+  normalise as normaliseSound,
+  presetForPitch,
+  saveSoundSettings,
+} from '../../src/PublicSite.App/wwwroot/js/player/sound-settings.js';
+import {
+  loadSoundPack,
+  loadSoundPackOrNull,
+  sampleForNote,
+} from '../../src/PublicSite.App/wwwroot/js/player/bagpipe-samples.js';
 import { playheadRect, transformBox } from '../../src/PublicSite.App/wwwroot/js/player/playhead.js';
 import {
   DEFAULTS as LEAD_DEFAULTS,
@@ -135,7 +157,98 @@ test('follow state ignores own programmatic scrolls and disables on user interac
   assert.equal(isScrollKey('PageDown', false), true);
   assert.equal(isScrollKey('PageDown', true), false);
   assert.equal(scrollDelta({ top: 100, bottom: 120 }, { top: 50, bottom: 250 }), 0);
-  assert.equal(followView(true, true).label, 'Following');
+  assert.deepEqual(followView(true, true), { hidden: true, label: 'Follow the music', primary: false, status: 'Playing' });
+  assert.deepEqual(followView(false, true), { hidden: false, label: 'Follow the music', primary: true, status: 'Playing · not following' });
+  assert.deepEqual(followView(true, false), { hidden: true, label: 'Follow the music', primary: false, status: 'Ready' });
+});
+
+test('sound-packs offers cc0-chanter (default), kcb-ghb, kcb-smallpipes, and synth without kcb-sfu', () => {
+  assert.equal(DEFAULT_SOUND_PACK_ID, 'cc0-chanter');
+  assert.deepEqual(Object.keys(SOUND_PACK_METADATA), ['cc0-chanter', 'kcb-ghb', 'kcb-smallpipes', 'synth']);
+  assert.equal((SOUND_PACK_METADATA as Record<string, unknown>)['kcb-sfu'], undefined);
+
+  for (const id of ['cc0-chanter', 'kcb-ghb', 'kcb-smallpipes'] as const) {
+    const pack = SOUND_PACK_METADATA[id];
+    assert.equal(pack.kind, 'samples');
+    for (const note of ['LG', 'LA', 'B', 'C', 'D', 'E', 'F', 'HG', 'HA'] as const) {
+      const spec = pack.chanter![note];
+      assert.ok(spec);
+      assert.ok(!spec.file.startsWith('/'), `${id} chanter asset path must stay relative for subpath hosting`);
+      assert.ok(spec.loopEnd > spec.loopStart);
+    }
+  }
+  assert.equal(SOUND_PACK_METADATA['cc0-chanter'].drones, undefined);
+  for (const id of ['kcb-ghb', 'kcb-smallpipes'] as const) {
+    const pack = SOUND_PACK_METADATA[id];
+    assert.equal(pack.drones!.length, 1);
+    assert.ok(!pack.drones![0].file.startsWith('/'), `${id} drone asset path must stay relative`);
+    assert.ok(pack.creditHtml.includes('Kent Brodie'));
+    assert.ok(pack.creditHtml.includes('https://celticnationspipeband.com/BMWSOUND/'));
+    assert.ok(pack.creditHtml.includes('kent.brodie@gmail.com'));
+  }
+
+  const packs = resolveSoundPacks(undefined, (p) => `https://example.org/tunebook/${p}`);
+  assert.deepEqual(packs.map((p) => p.id), ['cc0-chanter', 'kcb-ghb', 'kcb-smallpipes', 'synth']);
+  assert.equal(packs[0].chanter!.LA.url, 'https://example.org/tunebook/audio/packs/cc0-chanter/Low-A.flac');
+  assert.equal(packs[1].chanter!.D.url, 'https://example.org/tunebook/audio/packs/kcb-ghb/Chanter.flac');
+  assert.equal(packs[1].drones![0].url, 'https://example.org/tunebook/audio/packs/kcb-ghb/Drones.flac');
+});
+
+test('sound-settings clamps pitch, resolves presets, and persists under kt:sound', () => {
+  const storage = memoryStorage();
+  const packs = ['cc0-chanter', 'kcb-ghb', 'kcb-smallpipes', 'synth'];
+  assert.equal(SOUND_STORAGE_KEY, 'kt:sound');
+  assert.equal(DEFAULT_PITCH_HZ, 480);
+  assert.equal(PITCH_MIN, 420);
+  assert.equal(PITCH_MAX, 500);
+  assert.deepEqual(PITCH_PRESETS, [440, 466, 474, 480]);
+
+  assert.deepEqual(normaliseSound({ v: 1, sound: 'unknown-pack', pitchHz: 466 }, packs, 'cc0-chanter'), { v: 1, sound: 'cc0-chanter', pitchHz: 466 });
+  assert.deepEqual(normaliseSound({ v: 1, sound: 'kcb-ghb', pitchHz: 999 }, packs, 'cc0-chanter'), { v: 1, sound: 'kcb-ghb', pitchHz: 500 });
+  assert.equal(presetForPitch(474), '474');
+  assert.equal(presetForPitch(472), 'custom');
+
+  saveSoundSettings(storage, { sound: 'kcb-smallpipes', pitchHz: 440 }, packs, 'cc0-chanter');
+  assert.deepEqual(loadSoundSettings(storage, packs, 'cc0-chanter'), { v: 1, sound: 'kcb-smallpipes', pitchHz: 440 });
+});
+
+test('tune-schedule scales note frequencies with lowAHz and tags note names', () => {
+  assert.equal(pitchHz('LA', 440), 440);
+  const scaled = buildSchedule([{ sourceId: 1, tempo: 60, timeline: sampleTimeline }], { lowAHz: 440 });
+  assert.equal(scaled.events[0].steps[0].note, 'LA');
+  assert.equal(scaled.events[0].steps[0].hz, 440);
+  assert.equal(scaled.events[1].steps[0].note, 'HG');
+  assert.ok(Math.abs(scaled.events[1].steps[0].hz - 440 * 16 / 9) < 1e-9);
+});
+
+test('bagpipe-samples computes playbackRate from nativeHz and deduplicates shared KCB pack files', async () => {
+  const packs = resolveSoundPacks();
+  const cc0 = packs[0];
+  const kcb = packs[1];
+  const selected = sampleForNote(cc0, 'LA', 440)!;
+  assert.ok(Math.abs(selected.rate - 440 / 489.489) < 1e-9);
+  assert.ok(selected.loopEnd > selected.loopStart);
+
+  const fetched: string[] = [];
+  const loaded = await loadSoundPack(
+    { decodeAudioData: async (bytes) => ({ marker: bytes, numberOfChannels: 1, getChannelData: () => new Float32Array([0.2]) }) as unknown as AudioBuffer },
+    kcb,
+    async (url) => {
+      fetched.push(String(url));
+      return { ok: true, arrayBuffer: async () => new TextEncoder().encode(String(url)).buffer } as Response;
+    },
+  );
+  // 9 notes share 1 Chanter.flac + 1 Drones.flac = 2 fetches total
+  assert.equal(fetched.length, 2);
+  assert.equal(loaded.drones.length, 1);
+  assert.ok(loaded.chanter.LA);
+
+  const failed = await loadSoundPackOrNull(
+    { decodeAudioData: async () => { throw new Error('bad'); } },
+    cc0,
+    async () => ({ ok: false, status: 404 }) as Response,
+  );
+  assert.equal(failed, null);
 });
 
 test('audio-session detects iPad/iPhone touch and resolves ensureRunning cleanly', async () => {

@@ -15,8 +15,8 @@ It is released as open source in the hope that it will be useful to others and i
 ## Features
 
 - **Highland Folio (Modern Earl of St. Andrews)** theme with automatic & manual Day / Night paper toggle.
-- **Per-note letter annotations** (`LG`–`HA`, `DT`, `DS`, `birl`) and animated playhead with chanter & drone synthesis (and
-  optional Freesound bagpipe chanter samples).
+- **Per-note letter annotations** (`LG`–`HA`, `DT`, `DS`, `birl`) and animated playhead with a sound picker
+  (**Recorded chanter (CC0)** default, **Highland bagpipe (KCB)**, **Smallpipes (Walsh)**, and **Synthesized (original)** Web Audio) and adjustable Low A pitch (`420–500 Hz`).
 - **Multi-part BWWM workflows (`/open`)**:
   1. **Combine multiple `.bww` files**: select two or more `.bww` files (or click **+ Add part (.bww)** from a single opened tune), name and reorder parts, inspect live compatibility (beat/tempo/meter checks & whether parts can stack on one score), open directly into the Practice view for synchronized playback & stacked sheet music, and download as a single `.bwwm` file.
   2. **Open a `.bwwm` file directly**: load a multi-part `.bwwm` bundle in the browser with part switching, play-along voices, stacked scores, A4 printing, and single-part `.bww` export.
@@ -60,7 +60,7 @@ Optional build flags:
 - `--contact <email-or-url>` — contact link shown in the footer disclaimer (defaults to GitHub issues).
 - `--verovio-data` / `--verovio-library` — override native Verovio auto-discovery.
 
-`serve [folder] [port]` serves the built SPA on `127.0.0.1` with fallback routing to `index.html`, MIME types for `.wasm`, `.mjs`, `.bww`, and `.bwwm`, and refuses port `5060` (blocked by browsers).
+`serve [folder] [port]` serves the built SPA on `127.0.0.1` with fallback routing to `index.html`, MIME types for `.wasm`, `.mjs`, `.flac`, `.bww`, and `.bwwm`, and refuses port `5060` (blocked by browsers).
 
 ## Testing
 
@@ -73,4 +73,4 @@ Set `BWW_VEROVIO_NATIVE=../bww-render/native/out` so `RealEngravingTests` runs a
 
 ## Licences
 
-Code in this repository is MIT-licensed ([LICENSE](LICENSE)). Third-party components (Verovio LGPL-3.0, Leipzig font OFL-1.1, Archivo & Atkinson Hyperlegible OFL-1.1, Freesound bagpipe samples CC0 1.0): see [NOTICE](NOTICE).
+Code in this repository is MIT-licensed ([LICENSE](LICENSE)). Third-party components (Verovio LGPL-3.0, Leipzig font OFL-1.1, Archivo & Atkinson Hyperlegible OFL-1.1, Freesound bagpipe samples CC0 1.0, and Highland bagpipe / Walsh smallpipes samples by **Kent Brodie** — [Celtic Nations Pipe Band](https://celticnationspipeband.com/BMWSOUND/), <kent.brodie@gmail.com>, used with permission): see [NOTICE](NOTICE).

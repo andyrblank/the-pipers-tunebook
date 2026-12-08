@@ -76,8 +76,8 @@ export function scrollDelta(rect: { top: number; bottom: number }, band: { top: 
 }
 
 export function followView(on: boolean, playing: boolean) {
-  if (!playing) return { hidden: true, label: 'Following', pressed: true, primary: false, status: 'Ready' };
+  if (!playing) return { hidden: true, label: 'Follow the music', primary: false, status: 'Ready' };
   return on
-    ? { hidden: false, label: 'Following', pressed: true, primary: false, status: 'Playing' }
-    : { hidden: false, label: 'Follow the music', pressed: false, primary: true, status: 'Playing · not following' };
+    ? { hidden: true, label: 'Follow the music', primary: false, status: 'Playing' }
+    : { hidden: false, label: 'Follow the music', primary: true, status: 'Playing · not following' };
 }

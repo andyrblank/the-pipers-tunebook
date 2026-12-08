@@ -15,6 +15,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <StaticWebAssetContentTypeMapping Include="audio/flac" Cache="$(StaticWebAssetEndpointDefaultMediaCacheControlHeader)" Pattern="*.flac" Priority="1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ClientRootModule Include="Client\*.ts" Exclude="Client\**\*.d.ts" />
     <ClientPlayerModule Include="Client\player\*.ts" Exclude="Client\**\*.d.ts" />
     <ClientTypeScript Include="Client\**\*.ts" />
