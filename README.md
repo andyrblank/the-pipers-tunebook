@@ -6,6 +6,12 @@ A Blazor WebAssembly single-page application for bagpipe tunes with **the name o
 a multi-part player that follows the music, stacked multi-piper scores, printable A4 PDFs, and local in-browser
 `.bww` / `.bwwm` opening & combining. Everything opened in the browser stays on your device.
 
+## Here There Be Dragons
+
+This project was spun out of a sheet music organizer website built for a volunteer bagpipe band. The code was developed with the help of AI agents (Claude, GitHub Copilot, Codex, and Antigravity/Gemini) both to save time and as a learning experience in agent-assisted development. While the agents were guided with coding and test-driven development practices, there may still be bugs or rough edges.
+
+It is released as open source in the hope that it will be useful to others and improved by the community—issues and pull requests are welcome. It is provided as-is with no warranty (see [LICENSE](LICENSE)), so use at your own risk.
+
 ## Features
 
 - **Highland Folio (Modern Earl of St. Andrews)** theme with automatic & manual Day / Night paper toggle.
