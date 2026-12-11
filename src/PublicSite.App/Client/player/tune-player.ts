@@ -7,16 +7,21 @@ import {
   VoiceMismatchError,
   barsOf,
   hasBars,
+  eventsAtOffset,
+  findBarSeekTarget,
+  pickupForOffset,
   type ScheduledEvent,
   type TimelineData,
   type TimelineSource,
 } from './tune-schedule.js';
 import {
+  initialPitchAtOffset,
   loadSoundPackOrNull,
   sampleForFrequency,
   sampleForNote,
   sampleNotesForSchedule,
   samplesWithin,
+  sliceSampleSteps,
   type LoadedSample,
   type LoadedSoundPack,
 } from './bagpipe-samples.js';
@@ -35,8 +40,17 @@ import {
   saveSoundSettings,
 } from './sound-settings.js';
 import { AudioUnlock, ensureRunning } from './audio-session.js';
-import { FollowState, followView, isScrollKey, scrollDelta } from './follow.js';
-import { playheadRect, transformBox } from './playhead.js';
+import { DRAG_PX, FollowState, followView, isScrollKey, scrollDelta } from './follow.js';
+import {
+  PLAYHEAD_LINE_WIDTH,
+  buildMeasureGlideSegment,
+  hitTestMeasureRects,
+  interpolatePlayheadX,
+  playheadLineBox,
+  playheadRect,
+  transformBox,
+  type GlideAnchor,
+} from './playhead.js';
 import { LeadInCountdown, loadLeadIn, saveLeadIn, type LeadInSettings } from './lead-in.js';
 import { gainOf, loadPlayAlong, savePlayAlong, volumeOf } from './play-along.js';
 import { bindKeepAwake, unbindKeepAwake } from './keep-awake.js';
@@ -47,9 +61,13 @@ const CONTROL = 'button, input, select, textarea, a[href], summary, [role="slide
 
 export const PLAYING_CLASS = 'kt-note-playing';
 export const PLAYHEAD_CLASS = 'kt-playhead';
+export const PLAYHEAD_LINE_CLASS = 'kt-playhead-line';
+export const PLAYHEAD_LINE_PAUSED_CLASS = 'kt-playhead-line--paused';
+export const MEASURE_HOVER_CLASS = 'kt-measure-hover';
+export const SHEET_SEEKABLE_CLASS = 'm-sheet--seekable';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PLAY_PATH = 'M7 4l13 8-13 8z';
-const STOP_PATH = 'M6 6h12v12H6z';
+const PAUSE_PATH = 'M6 4h4v16H6zM14 4h4v16h-4z';
 const LOOP_REPEATS = 40;
 const LEAD_IN = 0.15;
 const BEAT_FLASH_MS = 160;
@@ -90,6 +108,8 @@ interface PlaybackRun {
   shown: ScheduledEvent[];
   activeEvents: (ScheduledEvent | null)[];
   t0: number;
+  musicStart: number;
+  startOffset: number;
   end: number;
   playStart: number;
   index: number;
@@ -103,6 +123,22 @@ interface PlaybackRun {
   raf: number;
   leading: boolean;
   countdown: LeadInCountdown | null;
+}
+
+interface SavedPosition {
+  offsetSeconds: number;
+  bpm: number;
+  bar: number | null;
+  activeEvents: (ScheduledEvent | null)[];
+  schedule: PlaybackRun['schedule'];
+}
+
+interface GlideState {
+  lineEl: SVGRectElement;
+  startTime: number;
+  endTime: number;
+  startX: number;
+  endX: number;
 }
 
 const instances = new WeakMap<HTMLElement, TunePlayerController>();
@@ -146,12 +182,21 @@ class TunePlayerController {
   audioUnlock = new AudioUnlock();
   pendingStart: symbol | null = null;
   run: PlaybackRun | null = null;
-  highlighted: { el: SVGGraphicsElement; partClass?: string }[] = [];
+  paused: SavedPosition | null = null;
+  cue: SavedPosition | null = null;
+  glide: GlideState | null = null;
+  hoverRect: SVGRectElement | null = null;
+  hoverMeasure: Element | null = null;
+  pointerDown: { id: number; x: number; y: number; svg: SVGSVGElement; multi: boolean } | null = null;
+  phoneQuery: MediaQueryList | null = null;
+  onLayoutChange: () => void = () => {};
+  highlighted: { el: SVGGraphicsElement; partClass?: string; voice: number }[] = [];
   beatTimer = 0;
   baseBpm = 80;
   bpm = 80;
 
   button: HTMLButtonElement;
+  stopButton: HTMLButtonElement | null;
   status: HTMLElement | null;
   tempo: HTMLInputElement;
   bpmInput: HTMLInputElement;
@@ -194,6 +239,7 @@ class TunePlayerController {
     ) => target?.addEventListener(type, handler as EventListener, { signal: this.listeners.signal });
 
     this.button = root.querySelector<HTMLButtonElement>('.m-play')!;
+    this.stopButton = root.querySelector<HTMLButtonElement>('[data-tune-stop]');
     this.status = root.querySelector('[data-tune-status]');
     this.tempo = root.querySelector<HTMLInputElement>('[data-tune-tempo]')!;
     this.bpmInput = root.querySelector<HTMLInputElement>('[data-tune-bpm]')!;
@@ -257,9 +303,12 @@ class TunePlayerController {
     });
 
     listen(this.button, 'click', () => {
-      if (this.pendingStart || this.run) this.stop('Stopped');
+      if (this.pendingStart || this.run?.leading) this.stop('Stopped');
+      else if (this.run) this.pause();
+      else if (this.paused) this.resume();
       else this.start();
     });
+    listen(this.stopButton, 'click', () => this.stop('Stopped'));
     listen(this.tempo, 'input', () => {
       this.bpmInput.value = this.tempo.value;
       this.setBpm(this.tempo.valueAsNumber);
@@ -287,6 +336,7 @@ class TunePlayerController {
 
     activePlayers.add(this);
     this.applyConfig(config, true);
+    this.bindSheetInteraction();
     this.scheduleSamplePrefetch();
   }
 
@@ -299,7 +349,7 @@ class TunePlayerController {
       JSON.stringify(this.sources.map((s) => [s.id, s.score, s.timelineUrl])) !==
       JSON.stringify(config.sources.map((s) => [s.id, s.score, s.timelineUrl]));
 
-    if (!initial && (sourcesChanged || alongChanged) && (this.pendingStart || this.run)) {
+    if (!initial && (sourcesChanged || alongChanged) && (this.pendingStart || this.run || this.paused || this.cue)) {
       this.stop('Stopped');
     }
 
@@ -336,10 +386,16 @@ class TunePlayerController {
       this.timelines = null;
       this.loading = null;
       this.alongTimelines.clear();
-      this.setButton(false);
+      this.paused = null;
+      this.cue = null;
+      this.glide = null;
+      this.clearMeasureHover();
+      this.setButton('play');
+      this.updateStopButton();
       this.setStatus('Ready');
       this.load().then(() => { if (!this.gone()) this.setupLoop(); }).catch(() => {});
     }
+    this.refreshSheetSeekable();
   }
 
   leadSettings(): LeadInSettings {
@@ -373,9 +429,18 @@ class TunePlayerController {
   setBpm(bpm: number): void {
     this.tempo.value = String(bpm);
     if (this.bpm === bpm) return;
+    const oldBpm = this.bpm;
     this.bpm = bpm;
     this.updateChip();
-    if (this.run) this.stop('Stopped. Press play to hear the new tempo');
+    if (this.run) {
+      this.stop('Stopped. Press play to hear the new tempo');
+    } else if (this.paused) {
+      this.paused.offsetSeconds *= oldBpm / bpm;
+      this.paused.bpm = bpm;
+    } else if (this.cue) {
+      this.cue.offsetSeconds *= oldBpm / bpm;
+      this.cue.bpm = bpm;
+    }
   }
 
   activePack(): SoundPackDescriptor {
@@ -499,6 +564,8 @@ class TunePlayerController {
     this.listeners.abort();
     this.unbindFullscreen();
     unbindKeepAwake();
+    this.clearSheetSeekable();
+    this.clearMeasureHover();
     activePlayers.delete(this);
     instances.delete(this.root);
     this.stop();
@@ -570,10 +637,21 @@ class TunePlayerController {
     if (note) this.keepInView(note.closest('g.system') || note);
   }
 
-  setButton(canStop: boolean): void {
-    this.button.setAttribute('aria-label', canStop ? 'Stop' : 'Play');
+  setButton(mode: boolean | 'play' | 'pause' | 'resume'): void {
+    const resolved = mode === true ? 'pause' : mode === false ? 'play' : mode;
+    const label = resolved === 'pause' ? 'Pause' : resolved === 'resume' ? 'Resume' : 'Play';
+    this.button.setAttribute('aria-label', label);
     const path = this.button.querySelector('path');
-    if (path) path.setAttribute('d', canStop ? STOP_PATH : PLAY_PATH);
+    if (path) path.setAttribute('d', resolved === 'pause' ? PAUSE_PATH : PLAY_PATH);
+  }
+
+  updateStopButton(): void {
+    if (!this.stopButton) return;
+    const active = !!(this.pendingStart || this.run || this.paused || this.cue);
+    this.stopButton.hidden = !active;
+    const label = !this.run && !this.paused && !!this.cue ? 'Reset to start' : 'Stop';
+    this.stopButton.setAttribute('aria-label', label);
+    this.stopButton.setAttribute('title', label);
   }
 
   restorePlayAlong(): void {
@@ -689,7 +767,7 @@ class TunePlayerController {
     this.loopTo.disabled = !on;
     if (on && Number(this.loopTo.value) < Number(this.loopFrom.value)) this.loopTo.value = this.loopFrom.value;
     if (on && !this.loopTo.value) this.loopTo.value = this.loopFrom.value;
-    if (this.run) this.stop('Stopped. Press play to hear the loop');
+    if (this.run || this.paused || this.cue) this.stop('Stopped. Press play to hear the loop');
   }
 
   currentLoop() {
@@ -709,10 +787,22 @@ class TunePlayerController {
   }
 
   async start(): Promise<void> {
+    const offset = this.cue?.offsetSeconds ?? 0;
+    await this.startFrom(offset, { skipLeadIn: false, allowPickup: true });
+  }
+
+  async resume(): Promise<void> {
+    if (!this.paused) return;
+    const target = this.paused;
+    await this.startFrom(target.offsetSeconds, { skipLeadIn: true, allowPickup: false });
+  }
+
+  async startFrom(startOffset: number, options: { skipLeadIn: boolean; allowPickup: boolean }): Promise<void> {
     const request = Symbol();
     this.pendingStart = request;
     const isCurrent = () => this.pendingStart === request && !this.gone();
-    this.setButton(true);
+    this.setButton('pause');
+    this.updateStopButton();
     this.setStatus('Loading');
     this.unlockAudio();
 
@@ -747,10 +837,13 @@ class TunePlayerController {
         tempoPercent: 100 * this.bpm / this.baseBpm,
         lowAHz: this.pitchHz,
         loop: this.currentLoop(),
-        leadIn: this.leadSettings(),
+        leadIn: options.skipLeadIn ? { wait: 0, bars: 0, clicks: false } : this.leadSettings(),
       });
-      this.playSchedule(ctx, schedule);
+      this.paused = null;
+      this.cue = null;
+      this.playSchedule(ctx, schedule, startOffset, { allowPickup: options.allowPickup, reuseSession: false });
       this.pendingStart = null;
+      this.updateStopButton();
     } catch (error) {
       if (error instanceof VoiceMismatchError) {
         this.stop('These parts do not line up, so they cannot play together');
@@ -761,16 +854,26 @@ class TunePlayerController {
     }
   }
 
-  playSchedule(ctx: AudioContext, schedule: PlaybackRun['schedule']): void {
+  playSchedule(
+    ctx: AudioContext,
+    schedule: PlaybackRun['schedule'],
+    startOffset = 0,
+    options: { allowPickup?: boolean; reuseSession?: boolean } = {},
+  ): void {
+    const allowPickup = options.allowPickup !== false;
+    const reuseSession = options.reuseSession === true;
     const lead = schedule.lead;
-    // Gracenotes come before their beat: a first note's must not start before the audio clock does.
-    const playStart = ctx.currentTime + LEAD_IN + Math.max(0, (schedule.pickup ?? 0) - lead.total);
-    const t0 = playStart + lead.total;
+    const clampedOffset = Math.min(schedule.duration, Math.max(0, startOffset));
+    const pickup = pickupForOffset(schedule.events, clampedOffset, allowPickup);
+    // Gracenotes come before their beat: the first note's gracenotes must not start before the audio clock does.
+    const playStart = ctx.currentTime + LEAD_IN + Math.max(0, pickup - lead.total);
+    const musicStart = playStart + lead.total;
+    const t0 = musicStart - clampedOffset;
     const end = t0 + schedule.duration;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0001, ctx.currentTime);
-    out.gain.exponentialRampToValueAtTime(0.9, playStart + 0.2);
-    out.gain.setValueAtTime(0.9, end);
+    out.gain.exponentialRampToValueAtTime(0.9, playStart + 0.08);
+    out.gain.setValueAtTime(0.9, Math.max(playStart + 0.08, end));
     out.gain.exponentialRampToValueAtTime(0.0001, end + 0.25);
     out.connect(ctx.destination);
 
@@ -800,7 +903,7 @@ class TunePlayerController {
       const before = sampleVoices.length;
       if (chanterSamples) {
         voiceGain.connect(out);
-        const steps = sampleNotesForSchedule(own);
+        const steps = sliceSampleSteps(sampleNotesForSchedule(own), clampedOffset, pickup);
         for (let i = 0; i < steps.length; i++) {
           const step = steps[i];
           const selected = (step.note ? sampleForNote(chanterSamples, step.note, step.hz) : null)
@@ -841,8 +944,14 @@ class TunePlayerController {
         const chanterGain = ctx.createGain();
         chanterGain.gain.value = 0.22;
         chanter.connect(chanterGain).connect(voiceGain);
-        chanter.frequency.setValueAtTime(this.pitchHz || LOW_A_HZ, ctx.currentTime);
-        for (const e of own.events) for (const step of e.steps) chanter.frequency.setValueAtTime(step.hz, t0 + step.at);
+        const startHz = initialPitchAtOffset(own.events, clampedOffset, this.pitchHz || LOW_A_HZ, pickup);
+        chanter.frequency.setValueAtTime(startHz, ctx.currentTime);
+        const cut = clampedOffset - pickup;
+        for (const e of own.events) {
+          for (const step of e.steps) {
+            if (step.at >= cut - 1e-6) chanter.frequency.setValueAtTime(step.hz, t0 + step.at);
+          }
+        }
         oscillators.push(chanter);
       }
     }
@@ -888,7 +997,7 @@ class TunePlayerController {
     clickBus.connect(ctx.destination);
     const clickVoices: OscillatorNode[] = [];
     for (const click of lead.clicks) {
-      const at = t0 + click.time;
+      const at = musicStart + click.time;
       const blip = ctx.createOscillator();
       blip.type = 'square';
       blip.frequency.value = click.accent ? CLICK_HZ.accent : CLICK_HZ.beat;
@@ -903,14 +1012,17 @@ class TunePlayerController {
       clickVoices.push(blip);
     }
 
+    const initial = clampedOffset > 0 ? eventsAtOffset(schedule, clampedOffset) : { index: -1, activeEvents: Array(schedule.voices).fill(null) };
     this.run = {
       schedule,
       shown: schedule.events,
-      activeEvents: Array(schedule.voices).fill(null),
+      activeEvents: initial.activeEvents,
       t0,
+      musicStart,
+      startOffset: clampedOffset,
       end,
       playStart,
-      index: -1,
+      index: initial.index,
       oscillators,
       sampleVoices,
       voiceNodes,
@@ -932,10 +1044,15 @@ class TunePlayerController {
     }
     this.follow.start();
     this.listenForUser(true);
+    this.setButton('pause');
+    this.updateStopButton();
     this.updateFollowButton();
     this.setStatus('Playing');
+    if (clampedOffset > 0) {
+      this.highlight(this.run.activeEvents.filter((e): e is ScheduledEvent => e !== null), schedule, clampedOffset, false);
+    }
     this.run.countdown?.update(0);
-    document.dispatchEvent(new CustomEvent('kt:audio-start', { detail: { source: this.id, slug: this.slug } }));
+    if (!reuseSession) document.dispatchEvent(new CustomEvent('kt:audio-start', { detail: { source: this.id, slug: this.slug } }));
     this.tick();
   }
 
@@ -946,22 +1063,28 @@ class TunePlayerController {
     const now = this.ctx.currentTime;
     run.countdown?.update(Math.max(0, now - run.playStart));
     if (now > run.end + 0.1) { this.stop('Finished'); return; }
-    const events = run.shown;
-    let k = run.index;
-    let changed = false;
-    while (k + 1 < events.length && run.t0 + events[k + 1].time <= now) {
-      k++;
-      run.activeEvents[events[k].voice] = events[k];
-      changed = true;
-    }
-    if (changed) {
-      run.index = k;
-      this.highlight(run.activeEvents.filter((e): e is ScheduledEvent => e !== null));
+    if (now >= run.musicStart) {
+      const events = run.shown;
+      let k = run.index;
+      let changed = false;
+      while (k + 1 < events.length && run.t0 + events[k + 1].time <= now) {
+        k++;
+        run.activeEvents[events[k].voice] = events[k];
+        changed = true;
+      }
+      if (changed) {
+        run.index = k;
+        this.highlight(run.activeEvents.filter((e): e is ScheduledEvent => e !== null), run.schedule, now - run.t0, false);
+      }
+      if (this.glide) {
+        const x = interpolatePlayheadX(now - run.t0, this.glide.startTime, this.glide.endTime, this.glide.startX, this.glide.endX);
+        this.glide.lineEl.setAttribute('x', String(x - PLAYHEAD_LINE_WIDTH / 2));
+      }
     }
     run.raf = requestAnimationFrame(() => this.tick());
   }
 
-  highlight(events: ScheduledEvent[]): void {
+  highlight(events: ScheduledEvent[], schedule?: PlaybackRun['schedule'], elapsedSeconds = 0, paused = false): void {
     this.clearHighlight();
     let visible: Element | null = null;
     for (const event of events) {
@@ -970,16 +1093,16 @@ class TunePlayerController {
         const el = document.getElementById(id);
         if (!el) continue;
         el.classList.add(PLAYING_CLASS, partClass);
-        this.highlighted.push({ el: el as unknown as SVGGraphicsElement, partClass });
+        this.highlighted.push({ el: el as unknown as SVGGraphicsElement, partClass, voice: event.voice });
         if (!visible && el.getClientRects().length > 0) visible = el.closest('g.system') || el;
       }
     }
-    this.drawPlayheads();
+    this.drawPlayheads(schedule ?? this.run?.schedule ?? this.paused?.schedule ?? this.cue?.schedule ?? null, elapsedSeconds, paused);
     if (visible && this.follow.on) this.keepInView(visible);
   }
 
-  drawPlayheads(): void {
-    const staves = new Map<SVGGraphicsElement, Array<{ el: SVGGraphicsElement; partClass?: string }>>();
+  drawPlayheads(schedule: PlaybackRun['schedule'] | null = null, elapsedSeconds = 0, paused = false): void {
+    const staves = new Map<SVGGraphicsElement, Array<{ el: SVGGraphicsElement; partClass?: string; voice: number }>>();
     for (const item of this.highlighted) {
       const staff = item.el.closest('g.staff') as SVGGraphicsElement | null;
       if (!staff || staff.getClientRects().length === 0) continue;
@@ -1007,6 +1130,103 @@ class TunePlayerController {
         staff.insertBefore(band, staff.firstChild);
       } catch { /* hidden staff */ }
     }
+
+    const primary = this.highlighted.find(({ el }) => el.getClientRects().length > 0);
+    const measure = primary?.el.closest('g.measure') as SVGGraphicsElement | null;
+    if (!measure) return;
+    try {
+      const toMeasure = measure.getCTM()?.inverse();
+      if (!toMeasure) return;
+      const measureStaves = [...measure.querySelectorAll<SVGGraphicsElement>('g.staff')].filter((s) => s.getClientRects().length > 0);
+      if (measureStaves.length === 0) return;
+      let topY = Infinity;
+      let bottomY = -Infinity;
+      for (const s of measureStaves) {
+        const sCtm = s.getCTM();
+        if (!sCtm) continue;
+        const box = transformBox(s.getBBox(), toMeasure.multiply(sCtm));
+        topY = Math.min(topY, box.y);
+        bottomY = Math.max(bottomY, box.y + box.height);
+      }
+      if (!Number.isFinite(topY) || !(bottomY > topY)) return;
+
+      let lineX: number | null = null;
+      let glideSeg: ReturnType<typeof buildMeasureGlideSegment> = null;
+      if (schedule) {
+        const measureNoteIds = new Set([...measure.querySelectorAll('g.note[id]')].map((n) => n.id));
+        const measureVoices = new Set<number>();
+        for (const item of this.highlighted) {
+          if (measure.contains(item.el)) measureVoices.add(item.voice);
+        }
+        if (measureVoices.size === 0 && primary) measureVoices.add(primary.voice);
+        const voiceEvents = schedule.events.filter((e) => measureVoices.has(e.voice));
+        let pivot = -1;
+        let bestDiff = Infinity;
+        for (let i = 0; i < voiceEvents.length; i++) {
+          const ev = voiceEvents[i];
+          if (!ev.elementIds.some((id) => measureNoteIds.has(id))) continue;
+          const diff = ev.time <= elapsedSeconds + 1e-4 ? elapsedSeconds - ev.time : Math.abs(ev.time - elapsedSeconds) + 1e6;
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            pivot = i;
+          }
+        }
+        if (pivot >= 0) {
+          let firstIdx = pivot;
+          while (firstIdx > 0 && voiceEvents[firstIdx - 1].elementIds.some((id) => measureNoteIds.has(id))) firstIdx--;
+          let lastIdx = pivot;
+          while (lastIdx + 1 < voiceEvents.length && voiceEvents[lastIdx + 1].elementIds.some((id) => measureNoteIds.has(id))) lastIdx++;
+          const passEvents = voiceEvents.slice(firstIdx, lastIdx + 1);
+          const nextMeasureTime = voiceEvents[lastIdx + 1]?.time ?? schedule.duration;
+
+          const anchors: GlideAnchor[] = [];
+          for (const ev of passEvents) {
+            const el = ev.elementIds
+              .map((id) => document.getElementById(id))
+              .find((node): node is HTMLElement => !!node && measure.contains(node) && node.getClientRects().length > 0);
+            if (!el) continue;
+            const head = (el.querySelector('.notehead') ?? el) as unknown as SVGGraphicsElement;
+            const headCtm = head.getCTM();
+            if (!headCtm) continue;
+            const headBox = transformBox(head.getBBox(), toMeasure.multiply(headCtm));
+            anchors.push({ time: ev.time, x: headBox.x + headBox.width / 2 });
+          }
+
+          const barLine = [...measure.children].reverse().find((c) => c.classList.contains('barLine')) as SVGGraphicsElement | undefined;
+          let measureRightX = measure.getBBox().x + measure.getBBox().width;
+          if (barLine) {
+            const bCtm = barLine.getCTM();
+            if (bCtm) measureRightX = transformBox(barLine.getBBox(), toMeasure.multiply(bCtm)).x;
+          }
+          glideSeg = buildMeasureGlideSegment(anchors, elapsedSeconds, measureRightX, nextMeasureTime);
+          if (glideSeg) {
+            lineX = interpolatePlayheadX(elapsedSeconds, glideSeg.startTime, glideSeg.endTime, glideSeg.startX, glideSeg.endX);
+          }
+        }
+      }
+
+      if (lineX === null && primary) {
+        const head = (primary.el.querySelector('.notehead') ?? primary.el) as SVGGraphicsElement;
+        const headCtm = head.getCTM();
+        if (headCtm) {
+          const headBox = transformBox(head.getBBox(), toMeasure.multiply(headCtm));
+          lineX = headBox.x + headBox.width / 2;
+        }
+      }
+      if (lineX === null) return;
+
+      const box = playheadLineBox(lineX, topY, bottomY);
+      const lineEl = document.createElementNS(SVG_NS, 'rect');
+      lineEl.setAttribute('class', `${PLAYHEAD_LINE_CLASS}${paused ? ' ' + PLAYHEAD_LINE_PAUSED_CLASS : ''}`);
+      lineEl.setAttribute('x', String(box.x));
+      lineEl.setAttribute('y', String(box.y));
+      lineEl.setAttribute('width', String(box.width));
+      lineEl.setAttribute('height', String(box.height));
+      lineEl.setAttribute('rx', String(PLAYHEAD_LINE_WIDTH / 2));
+      lineEl.setAttribute('ry', String(PLAYHEAD_LINE_WIDTH / 2));
+      measure.appendChild(lineEl);
+      if (glideSeg) this.glide = { lineEl, ...glideSeg };
+    } catch { /* hidden measure */ }
   }
 
   visibleBand(): { top: number; bottom: number } {
@@ -1045,7 +1265,51 @@ class TunePlayerController {
   clearHighlight(): void {
     this.highlighted.forEach(({ el, partClass }) => el.classList.remove(PLAYING_CLASS, partClass ?? 'kt-part-1'));
     this.highlighted = [];
+    this.glide = null;
     document.querySelectorAll('.' + PLAYHEAD_CLASS).forEach((band) => band.remove());
+    document.querySelectorAll('.' + PLAYHEAD_LINE_CLASS).forEach((line) => line.remove());
+  }
+
+  teardownRunAudio(run: PlaybackRun): void {
+    cancelAnimationFrame(run.raf);
+    run.countdown?.cancel();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    run.out.gain.cancelScheduledValues(now);
+    run.out.gain.setTargetAtTime(0.0001, now, 0.025);
+    run.clickBus.gain.cancelScheduledValues(now);
+    run.clickBus.gain.setTargetAtTime(0, now, 0.01);
+    run.clickVoices.forEach((o) => { try { o.stop(now + 0.05); } catch { /* stopped */ } });
+    run.oscillators.forEach((o) => { try { o.stop(now + 0.12); } catch { /* stopped */ } });
+    run.sampleVoices.forEach((o) => { try { o.stop(now + 0.12); } catch { /* stopped */ } });
+  }
+
+  pause(): void {
+    const run = this.run;
+    if (!run || !this.ctx) return;
+    if (run.leading) { this.stop('Stopped'); return; }
+    const offsetSeconds = Math.min(run.schedule.duration, Math.max(0, this.ctx.currentTime - run.t0));
+    const current = eventsAtOffset(run.schedule, offsetSeconds);
+    const bar = current.activeEvents.find(Boolean)?.bar ?? null;
+    this.paused = {
+      offsetSeconds,
+      bpm: this.bpm,
+      bar,
+      activeEvents: [...current.activeEvents],
+      schedule: run.schedule,
+    };
+    this.run = null;
+    document.dispatchEvent(new CustomEvent('kt:audio-stop', { detail: { source: this.id, slug: this.slug } }));
+    this.teardownRunAudio(run);
+    this.audioUnlock.release();
+    this.endLeadIn();
+    this.follow.stop();
+    this.listenForUser(false);
+    this.updateFollowButton();
+    this.highlight(current.activeEvents.filter((e): e is ScheduledEvent => e !== null), run.schedule, offsetSeconds, true);
+    this.setButton('resume');
+    this.updateStopButton();
+    this.setStatus(bar ? `Paused · bar ${bar}` : 'Paused');
   }
 
   stop(message = 'Ready'): void {
@@ -1054,18 +1318,11 @@ class TunePlayerController {
     this.cancelSamplePrefetch = null;
     const run = this.run;
     this.run = null;
-    if (run && this.ctx) {
+    this.paused = null;
+    this.cue = null;
+    if (run) {
       document.dispatchEvent(new CustomEvent('kt:audio-stop', { detail: { source: this.id, slug: this.slug } }));
-      cancelAnimationFrame(run.raf);
-      const now = this.ctx.currentTime;
-      run.out.gain.cancelScheduledValues(now);
-      run.out.gain.setTargetAtTime(0.0001, now, 0.03);
-      run.countdown?.cancel();
-      run.clickBus.gain.cancelScheduledValues(now);
-      run.clickBus.gain.setTargetAtTime(0, now, 0.01);
-      run.clickVoices.forEach((o) => { try { o.stop(now + 0.05); } catch { /* stopped */ } });
-      run.oscillators.forEach((o) => { try { o.stop(now + 0.15); } catch { /* stopped */ } });
-      run.sampleVoices.forEach((o) => { try { o.stop(now + 0.15); } catch { /* stopped */ } });
+      this.teardownRunAudio(run);
     }
     this.audioUnlock.release();
     this.endLeadIn();
@@ -1073,8 +1330,217 @@ class TunePlayerController {
     this.follow.stop();
     this.listenForUser(false);
     this.updateFollowButton();
-    this.setButton(false);
+    this.setButton('play');
+    this.updateStopButton();
     this.setStatus(message);
+  }
+
+  ownSheetSvgs(): SVGSVGElement[] {
+    const ids = new Set(this.sources.map((s) => String(s.id)));
+    return [...document.querySelectorAll<SVGSVGElement>('svg.kt-music')]
+      .filter((svg) => svg.dataset.musicSource && ids.has(svg.dataset.musicSource));
+  }
+
+  refreshSheetSeekable(): void {
+    for (const svg of this.ownSheetSvgs()) {
+      svg.closest('.m-sheet')?.classList.add(SHEET_SEEKABLE_CLASS);
+    }
+  }
+
+  clearSheetSeekable(): void {
+    for (const svg of this.ownSheetSvgs()) {
+      svg.closest('.m-sheet')?.classList.remove(SHEET_SEEKABLE_CLASS);
+    }
+  }
+
+  resolveMeasureAt(svg: SVGSVGElement, target: EventTarget | null, clientX: number, clientY: number): Element | null {
+    const direct = target instanceof Element ? target.closest('g.measure') : null;
+    if (direct && svg.contains(direct) && direct.getClientRects().length > 0) return direct;
+    const measures = [...svg.querySelectorAll('g.measure')].filter((m) => m.getClientRects().length > 0);
+    if (measures.length === 0) return null;
+    const idx = hitTestMeasureRects(measures.map((m) => m.getBoundingClientRect()), clientX, clientY, 12);
+    return idx >= 0 ? measures[idx] : null;
+  }
+
+  showMeasureHover(measure: Element | null): void {
+    if (measure === this.hoverMeasure) return;
+    this.clearMeasureHover();
+    if (!measure) return;
+    try {
+      const m = measure as unknown as SVGGraphicsElement;
+      const toMeasure = m.getCTM()?.inverse();
+      if (!toMeasure) return;
+      const staves = [...m.querySelectorAll<SVGGraphicsElement>('g.staff')].filter((s) => s.getClientRects().length > 0);
+      if (staves.length === 0) return;
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      for (const s of staves) {
+        const ctm = s.getCTM();
+        if (!ctm) continue;
+        const b = transformBox(s.getBBox(), toMeasure.multiply(ctm));
+        left = Math.min(left, b.x);
+        top = Math.min(top, b.y);
+        right = Math.max(right, b.x + b.width);
+        bottom = Math.max(bottom, b.y + b.height);
+      }
+      if (!Number.isFinite(left) || !(right > left) || !(bottom > top)) return;
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      rect.setAttribute('class', MEASURE_HOVER_CLASS);
+      rect.setAttribute('x', String(left));
+      rect.setAttribute('y', String(top));
+      rect.setAttribute('width', String(right - left));
+      rect.setAttribute('height', String(bottom - top));
+      m.insertBefore(rect, m.firstChild);
+      this.hoverRect = rect;
+      this.hoverMeasure = measure;
+    } catch { /* ignore unmeasurable svg */ }
+  }
+
+  clearMeasureHover(): void {
+    this.hoverRect?.remove();
+    this.hoverRect = null;
+    this.hoverMeasure = null;
+  }
+
+  redrawSavedPosition(): void {
+    const saved = this.paused ?? this.cue;
+    if (!saved) return;
+    this.highlight(saved.activeEvents.filter((e): e is ScheduledEvent => e !== null), saved.schedule, saved.offsetSeconds, true);
+  }
+
+  bindSheetInteraction(): void {
+    this.refreshSheetSeekable();
+    const signal = this.listeners.signal;
+    document.addEventListener('kt:content-added', () => this.refreshSheetSeekable(), { signal });
+
+    document.addEventListener('pointerdown', (event: PointerEvent) => {
+      if (this.gone() || event.button !== 0 || this.isPanelOpen()) return;
+      if (this.pointerDown && event.pointerId !== this.pointerDown.id) {
+        this.pointerDown.multi = true;
+        return;
+      }
+      const svg = (event.target instanceof Element ? event.target.closest('svg.kt-music') : null) as SVGSVGElement | null;
+      if (!svg || !this.ownSheetSvgs().includes(svg)) return;
+      this.pointerDown = { id: event.pointerId, x: event.clientX, y: event.clientY, svg, multi: false };
+    }, { signal });
+
+    document.addEventListener('pointercancel', (event: PointerEvent) => {
+      if (this.pointerDown?.id === event.pointerId) this.pointerDown = null;
+    }, { signal });
+
+    document.addEventListener('pointerup', (event: PointerEvent) => {
+      const down = this.pointerDown;
+      if (!down || down.id !== event.pointerId) return;
+      this.pointerDown = null;
+      if (down.multi || Math.hypot(event.clientX - down.x, event.clientY - down.y) > DRAG_PX) return;
+      const measure = this.resolveMeasureAt(down.svg, event.target, event.clientX, event.clientY);
+      if (measure) void this.seekToMeasure(measure);
+    }, { signal });
+
+    document.addEventListener('pointermove', (event: PointerEvent) => {
+      if (this.gone() || event.pointerType !== 'mouse' || this.isPanelOpen()) {
+        this.clearMeasureHover();
+        return;
+      }
+      const svg = (event.target instanceof Element ? event.target.closest('svg.kt-music') : null) as SVGSVGElement | null;
+      if (!svg || !this.ownSheetSvgs().includes(svg)) {
+        this.clearMeasureHover();
+        return;
+      }
+      this.showMeasureHover(this.resolveMeasureAt(svg, event.target, event.clientX, event.clientY));
+    }, { signal });
+
+    document.addEventListener('pointerleave', () => this.clearMeasureHover(), { signal });
+
+    if (typeof window.matchMedia === 'function') {
+      this.phoneQuery = window.matchMedia('(max-width: 600px)');
+      this.onLayoutChange = () => { if (!this.gone()) this.redrawSavedPosition(); };
+      this.phoneQuery.addEventListener('change', this.onLayoutChange, { signal });
+    }
+  }
+
+  async seekToMeasure(measureEl: Element): Promise<void> {
+    let noteIds = [...measureEl.querySelectorAll('g.note[id]')].map((el) => el.id);
+    if (noteIds.length === 0) {
+      let sibling = measureEl.nextElementSibling;
+      while (sibling) {
+        if (sibling.classList?.contains('measure')) {
+          noteIds = [...sibling.querySelectorAll('g.note[id]')].map((el) => el.id);
+          if (noteIds.length > 0) break;
+        }
+        sibling = sibling.nextElementSibling;
+      }
+    }
+    if (noteIds.length === 0) return;
+
+    let voices: Array<{ sources: TimelineSource[]; partOrder?: number }>;
+    try {
+      const sources = await this.load();
+      if (this.gone()) return;
+      const along = await Promise.all(this.alongIds.map((id) => this.loadAlong(id)));
+      if (this.gone()) return;
+      voices = [{ sources, partOrder: this.partOrder }, ...along.map((voice) => ({ sources: voice }))];
+    } catch {
+      return;
+    }
+
+    let schedule: PlaybackRun['schedule'];
+    try {
+      schedule = buildVoiceSchedule(voices, {
+        tempoPercent: 100 * this.bpm / this.baseBpm,
+        lowAHz: this.pitchHz,
+        loop: this.currentLoop(),
+        leadIn: { wait: 0, bars: 0, clicks: false },
+      });
+    } catch {
+      return;
+    }
+
+    const target = findBarSeekTarget(schedule, noteIds);
+    if (!target) {
+      const loop = this.currentLoop();
+      if (loop) this.setStatus(`Outside loop (bars ${loop.fromBar}–${loop.toBar})`);
+      return;
+    }
+
+    if (this.run && this.ctx) {
+      const prevRun = this.run;
+      this.run = null;
+      this.teardownRunAudio(prevRun);
+      if (prevRun.leading) this.endLeadIn();
+      this.follow.enable();
+      this.playSchedule(this.ctx, schedule, target.time, { allowPickup: true, reuseSession: true });
+      return;
+    }
+
+    if (this.paused) {
+      this.paused = {
+        offsetSeconds: target.time,
+        bpm: this.bpm,
+        bar: target.bar,
+        activeEvents: [...target.activeEvents],
+        schedule,
+      };
+      this.highlight(target.activeEvents.filter((e): e is ScheduledEvent => e !== null), schedule, target.time, true);
+      this.setButton('resume');
+      this.updateStopButton();
+      this.setStatus(target.bar ? `Paused · bar ${target.bar}` : 'Paused');
+      return;
+    }
+
+    this.cue = {
+      offsetSeconds: target.time,
+      bpm: this.bpm,
+      bar: target.bar,
+      activeEvents: [...target.activeEvents],
+      schedule,
+    };
+    this.highlight(target.activeEvents.filter((e): e is ScheduledEvent => e !== null), schedule, target.time, true);
+    this.setButton('play');
+    this.updateStopButton();
+    this.setStatus(target.bar ? `Ready · bar ${target.bar}` : 'Ready');
   }
 }
 

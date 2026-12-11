@@ -105,6 +105,41 @@ export function sampleNotesForSchedule(schedule: { events: Pick<ScheduledEvent, 
   }));
 }
 
+/** Filters and trims sample steps to start cleanly at `startOffset - pickup`. */
+export function sliceSampleSteps<T extends { at: number; duration: number; hz: number; note: string }>(
+  steps: readonly T[],
+  startOffset: number,
+  pickup = 0,
+): T[] {
+  const cut = startOffset - Math.max(0, pickup);
+  const result: T[] = [];
+  for (const step of steps) {
+    const end = step.at + step.duration;
+    if (end <= cut + 1e-6) continue;
+    if (step.at < cut) result.push({ ...step, at: cut, duration: end - cut });
+    else result.push(step);
+  }
+  return result;
+}
+
+/** Initial pitch in Hz at `startOffset - pickup` for the synthesized oscillator fallback. */
+export function initialPitchAtOffset(
+  events: readonly Pick<ScheduledEvent, 'steps'>[],
+  startOffset: number,
+  fallbackHz: number,
+  pickup = 0,
+): number {
+  const steps = events.flatMap((e) => e.steps).sort((a, b) => a.at - b.at);
+  if (steps.length === 0) return fallbackHz;
+  const cut = startOffset - Math.max(0, pickup);
+  let active: number | null = null;
+  for (const step of steps) {
+    if (step.at <= cut + 1e-6) active = step.hz;
+    else break;
+  }
+  return active ?? steps[0].hz;
+}
+
 function computeRmsGain(buffer: AudioBuffer): number {
   let squares = 0;
   let count = 0;

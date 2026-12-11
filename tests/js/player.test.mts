@@ -7,7 +7,10 @@ import {
   barsOf,
   buildSchedule,
   buildVoiceSchedule,
+  eventsAtOffset,
+  findBarSeekTarget,
   hasBars,
+  pickupForOffset,
   pitchHz,
   type TimelineData,
 } from '../../src/PublicSite.App/wwwroot/js/player/tune-schedule.js';
@@ -28,11 +31,21 @@ import {
   saveSoundSettings,
 } from '../../src/PublicSite.App/wwwroot/js/player/sound-settings.js';
 import {
+  initialPitchAtOffset,
   loadSoundPack,
   loadSoundPackOrNull,
   sampleForNote,
+  sliceSampleSteps,
 } from '../../src/PublicSite.App/wwwroot/js/player/bagpipe-samples.js';
-import { playheadRect, transformBox } from '../../src/PublicSite.App/wwwroot/js/player/playhead.js';
+import {
+  PLAYHEAD_LINE_WIDTH,
+  buildMeasureGlideSegment,
+  hitTestMeasureRects,
+  interpolatePlayheadX,
+  playheadLineBox,
+  playheadRect,
+  transformBox,
+} from '../../src/PublicSite.App/wwwroot/js/player/playhead.js';
 import {
   DEFAULTS as LEAD_DEFAULTS,
   LeadInCountdown,
@@ -316,4 +329,43 @@ test('keep-awake handles settings and missing WakeLock API without throwing', ()
   assert.equal(wantsLock({ switchOn: true, onPage: true, playing: false, visible: true }), true);
   assert.equal(wantsLock({ switchOn: false, onPage: true, playing: false, visible: true }), false);
   assert.doesNotThrow(() => bindKeepAwake(null, null));
+});
+
+test('schedule slicing, bar-seek resolution, sample slicing, and vertical playhead geometry', () => {
+  const schedule = buildSchedule([{
+    sourceId: 5,
+    tempo: 60,
+    timeline: {
+      totalBeats: 4,
+      events: [
+        { id: 'n1', p: 'LA', b: 0, d: 2, m: 1 },
+        { id: 'n2', p: 'D', b: 2, d: 2, m: 2, g: ['LG', 'C'] },
+      ],
+    },
+  }]);
+  assert.equal(schedule.events[0].duration, 2);
+  const target = findBarSeekTarget(schedule, ['m5-n2']);
+  assert.ok(target);
+  assert.equal(target.time, 2);
+  assert.equal(target.bar, 2);
+  assert.equal(eventsAtOffset(schedule, 1.5).activeEvents[0]?.id, 'n1');
+  assert.ok(Math.abs(pickupForOffset(schedule.events, 2, true) - 0.09) < 1e-9);
+  assert.equal(pickupForOffset(schedule.events, 2, false), 0);
+
+  const sliced = sliceSampleSteps([
+    { at: 0, hz: 480, note: 'LA', duration: 1.91 },
+    { at: 1.91, hz: 426, note: 'LG', duration: 0.045 },
+    { at: 1.955, hz: 600, note: 'C', duration: 0.045 },
+    { at: 2, hz: 640, note: 'D', duration: 2 },
+  ], 1.25, 0);
+  assert.equal(sliced.length, 4);
+  assert.ok(Math.abs(sliced[0].duration - 0.66) < 1e-9);
+  assert.equal(initialPitchAtOffset(schedule.events, 1.25, 480), 480);
+
+  const box = playheadLineBox(100, 20, 140);
+  assert.deepEqual(box, { x: 100 - PLAYHEAD_LINE_WIDTH / 2, y: 20, width: PLAYHEAD_LINE_WIDTH, height: 120 });
+  assert.equal(interpolatePlayheadX(1.5, 1, 2, 100, 200), 150);
+  const seg = buildMeasureGlideSegment([{ time: 0, x: 50 }, { time: 1, x: 150 }], 1, 250, 2);
+  assert.deepEqual(seg, { startTime: 1, endTime: 2, startX: 150, endX: 250 });
+  assert.equal(hitTestMeasureRects([{ left: 10, right: 100, top: 50, bottom: 90 }], 50, 42, 12), 0);
 });

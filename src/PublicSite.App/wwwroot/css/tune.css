@@ -87,6 +87,9 @@ html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--do
 .m-tunedock__follow { flex: none; width: var(--touch-min); padding: 0; border-radius: var(--radius-pill); }
 .m-tunedock__follow[hidden] { display: none; }
 .m-tunedock__follow .m-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.m-tunedock__stop { flex: none; width: var(--touch-min); padding: 0; border-radius: var(--radius-pill); }
+.m-tunedock__stop[hidden] { display: none; }
+.m-tunedock__stop svg { width: 18px; height: 18px; flex: none; }
 
 /* Bar controls & Player Settings panel */
 .m-tunedock__panel { display: none; }
@@ -274,6 +277,10 @@ html:has(.m-tunedock) { scroll-padding-bottom: calc(var(--tunedock-h) + var(--do
 .m-sheet svg .kt-playhead.kt-part-2 { fill: color-mix(in srgb, var(--part-2) 18%, transparent); }
 .m-sheet svg .kt-playhead.kt-part-3 { fill: color-mix(in srgb, var(--part-3) 18%, transparent); }
 .m-sheet svg .kt-playhead.kt-part-4 { fill: color-mix(in srgb, var(--part-4) 18%, transparent); }
+.m-sheet svg .kt-playhead-line { stroke: none !important; stroke-width: 0 !important; pointer-events: none; fill: var(--part-1); }
+.m-sheet svg .kt-playhead-line.kt-playhead-line--paused { opacity: 0.75; }
+.m-sheet--seekable svg.kt-music g.measure { cursor: pointer; }
+.m-sheet svg .kt-measure-hover { stroke: none !important; stroke-width: 0 !important; pointer-events: none; fill: color-mix(in srgb, var(--part-1) 8%, transparent); }
 
 [data-keep-awake][hidden] { display: none; }
 

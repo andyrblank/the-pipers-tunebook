@@ -48,6 +48,7 @@ export interface ScheduleOptions {
 
 export interface ScheduledEvent {
   time: number;
+  duration: number;
   voice: number;
   partOrder: number;
   sourceId: number;
@@ -56,6 +57,13 @@ export interface ScheduledEvent {
   tie: boolean;
   steps: { at: number; hz: number; note: string }[];
   elementIds: string[];
+}
+
+export interface BarSeekTarget {
+  time: number;
+  bar: number | null;
+  index: number;
+  activeEvents: (ScheduledEvent | null)[];
 }
 
 export interface Voice { id?: number; sources: TimelineSource[]; partOrder?: number }
@@ -218,6 +226,7 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
         : [`m${source.sourceId}-${e.id}`, `m${source.sourceId}p-${e.id}`];
       events.push({
         time,
+        duration: e.d * spb,
         voice,
         partOrder: Number.isInteger(source.partOrder) ? source.partOrder! : Number.isInteger(fallbackOrder) ? fallbackOrder! : voice,
         sourceId: source.sourceId,
@@ -266,4 +275,52 @@ export function buildVoiceSchedule(voices: Voice[], options: ScheduleOptions = {
 
 export function buildSchedule(sources: TimelineSource[], options: ScheduleOptions = {}) {
   return buildVoiceSchedule([{ sources }], options);
+}
+
+/** Active event per voice and last started event index at `offsetSeconds`. */
+export function eventsAtOffset(
+  schedule: { events: ScheduledEvent[]; voices: number },
+  offsetSeconds: number,
+): { index: number; activeEvents: (ScheduledEvent | null)[] } {
+  const activeEvents: (ScheduledEvent | null)[] = Array(schedule.voices).fill(null);
+  let index = -1;
+  for (let i = 0; i < schedule.events.length; i++) {
+    const ev = schedule.events[i];
+    if (ev.time <= offsetSeconds + 1e-6) {
+      index = i;
+      activeEvents[ev.voice] = ev;
+    } else {
+      break;
+    }
+  }
+  return { index, activeEvents };
+}
+
+/** First occurrence in the schedule matching any SVG note ID from a clicked measure, or null if outside (e.g. loop). */
+export function findBarSeekTarget(
+  schedule: { events: ScheduledEvent[]; voices: number },
+  measureNoteIds: Iterable<string>,
+): BarSeekTarget | null {
+  const idSet = new Set(measureNoteIds);
+  if (idSet.size === 0) return null;
+  const firstMatch = schedule.events.find((e) => e.elementIds.some((id) => idSet.has(id)));
+  if (!firstMatch) return null;
+  const { index, activeEvents } = eventsAtOffset(schedule, firstMatch.time);
+  return { time: firstMatch.time, bar: firstMatch.bar, index, activeEvents };
+}
+
+/** Pre-beat gracenote lead time when starting on a bar boundary, or 0 when resuming mid-note. */
+export function pickupForOffset(
+  events: readonly ScheduledEvent[],
+  startOffset: number,
+  allowPickup: boolean,
+): number {
+  if (!allowPickup) return 0;
+  let earliest = startOffset;
+  for (const e of events) {
+    if (Math.abs(e.time - startOffset) <= 1e-4) {
+      for (const step of e.steps) earliest = Math.min(earliest, step.at);
+    }
+  }
+  return Math.max(0, startOffset - earliest);
 }
