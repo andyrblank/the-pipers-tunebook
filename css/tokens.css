@@ -1,0 +1,212 @@
+/* Modern Earl of St. Andrews — Highland Folio tokens */
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: Archivo; font-style: normal; font-weight: 700; font-display: swap; src: url("../fonts/archivo-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: Archivo; font-style: normal; font-weight: 800; font-display: swap; src: url("../fonts/archivo-latin-800-normal.woff2") format("woff2"); }
+
+:root, [data-theme="light"] {
+  --bg: #F4F6F8;
+  --surface: #FFFFFF;
+  --surface-sunken: #E4EAF1;
+  --surface-tint: #E6EFF7;
+  --border: #CFD9E3;
+  --border-control: #7B8B9E;
+  --ink: #161B22;
+  --ink-muted: #4A5868;
+  --heading: #16325C;
+
+  --brand: #16325C;
+  --brand-raised: #22477D;
+  --on-brand: #FFFFFF;
+  --on-brand-muted: #C2D2E6;
+
+  --primary: #16325C;
+  --on-primary: #FFFFFF;
+  --secondary: #174B3A;
+  --on-secondary: #FFFFFF;
+  --link: #1E5693;
+  --brass: #C47A12;
+  --on-brass: #FFFFFF;
+  --focus: #2A6496;
+
+  --paper: #FFFFFF;
+  --paper-dim: #E3E7ED;
+  --on-paper-muted: #4A5868;
+
+  --note: #1E5693;
+  --note-ornament: #B83B2A;
+  --note-playing: #C47A12;
+
+  --part-1: #C47A12;
+  --part-2: #174B3A;
+  --part-3: #2A6496;
+  --part-4: #6B3FA0;
+
+  --tag: #E1EFE9;
+  --on-tag: #134032;
+  --dock-bg: #102340;
+  --dock-ink: #F8FAFC;
+  --dock-muted: #AFC2D9;
+
+  --tartan-strip: repeating-linear-gradient(
+    90deg,
+    #16325C 0 28px,
+    #161B22 28px 34px,
+    #174B3A 34px 56px,
+    #161B22 56px 62px,
+    #2A6496 62px 74px,
+    #FFFFFF 74px 77px,
+    #2A6496 77px 89px,
+    #161B22 89px 95px
+  );
+
+  --shadow-selected: 0 1px 3px rgba(22, 50, 92, 0.16);
+  --shadow-float: 0 6px 20px rgba(16, 35, 64, 0.18);
+}
+
+[data-theme="dark"] {
+  --bg: #0D141F;
+  --surface: #141F30;
+  --surface-sunken: #090F18;
+  --surface-tint: #182C45;
+  --border: #273954;
+  --border-control: #5E7391;
+  --ink: #EDF2F7;
+  --ink-muted: #9BAAC0;
+  --heading: #F1F5F9;
+
+  --brand: #0B1526;
+  --brand-raised: #182A47;
+  --on-brand: #EDF2F7;
+  --on-brand-muted: #9FB2CA;
+
+  --primary: #6EA8E5;
+  --on-primary: #09182D;
+  --secondary: #52B796;
+  --on-secondary: #08241A;
+  --link: #7DB5EF;
+  --brass: #E09F3E;
+  --on-brass: #0D141F;
+  --focus: #8EC0F6;
+
+  --paper: #FFFFFF;
+  --paper-dim: #CFD4DC;
+  --on-paper-muted: #4A5868;
+
+  --note: #1E5693;
+  --note-ornament: #B83B2A;
+  --note-playing: #C47A12;
+
+  --part-1: #C47A12;
+  --part-2: #174B3A;
+  --part-3: #2A6496;
+  --part-4: #6B3FA0;
+
+  --tag: #17332B;
+  --on-tag: #8CD9BE;
+  --dock-bg: #08101C;
+  --dock-ink: #EDF2F7;
+  --dock-muted: #94A8C2;
+
+  --tartan-strip: repeating-linear-gradient(
+    90deg,
+    #1F4478 0 28px,
+    #0D141F 28px 34px,
+    #1E5F4A 34px 56px,
+    #0D141F 56px 62px,
+    #3B7FB8 62px 74px,
+    #DCE6F2 74px 77px,
+    #3B7FB8 77px 89px,
+    #0D141F 89px 95px
+  );
+
+  --shadow-selected: 0 1px 3px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0D141F;
+    --surface: #141F30;
+    --surface-sunken: #090F18;
+    --surface-tint: #182C45;
+    --border: #273954;
+    --border-control: #5E7391;
+    --ink: #EDF2F7;
+    --ink-muted: #9BAAC0;
+    --heading: #F1F5F9;
+
+    --brand: #0B1526;
+    --brand-raised: #182A47;
+    --on-brand: #EDF2F7;
+    --on-brand-muted: #9FB2CA;
+
+    --primary: #6EA8E5;
+    --on-primary: #09182D;
+    --secondary: #52B796;
+    --on-secondary: #08241A;
+    --link: #7DB5EF;
+    --brass: #E09F3E;
+    --on-brass: #0D141F;
+    --focus: #8EC0F6;
+
+    --paper: #FFFFFF;
+    --paper-dim: #CFD4DC;
+    --on-paper-muted: #4A5868;
+
+    --note: #1E5693;
+    --note-ornament: #B83B2A;
+    --note-playing: #C47A12;
+
+    --part-1: #C47A12;
+    --part-2: #174B3A;
+    --part-3: #2A6496;
+    --part-4: #6B3FA0;
+
+    --tag: #17332B;
+    --on-tag: #8CD9BE;
+    --dock-bg: #08101C;
+    --dock-ink: #EDF2F7;
+    --dock-muted: #94A8C2;
+
+    --tartan-strip: repeating-linear-gradient(
+      90deg,
+      #1F4478 0 28px,
+      #0D141F 28px 34px,
+      #1E5F4A 34px 56px,
+      #0D141F 56px 62px,
+      #3B7FB8 62px 74px,
+      #DCE6F2 74px 77px,
+      #3B7FB8 77px 89px,
+      #0D141F 89px 95px
+    );
+
+    --shadow-selected: 0 1px 3px rgba(0, 0, 0, 0.55);
+    --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+}
+
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --touch-min: 44px;
+  --play-lg: 56px;
+  --play-md: 48px;
+  --content-max: 1240px;
+  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+  --font-display: Archivo, "Arial Narrow", system-ui, sans-serif;
+  --font-sans: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
